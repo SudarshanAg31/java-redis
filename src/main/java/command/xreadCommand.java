@@ -6,30 +6,44 @@ import java.util.List;
 import protocol.resp;
 import store.store;
 
-public class xreadCommand implements  command{
-    
-    @Override 
-    public byte[] execute(List<String> args){
-    // XREAD STREAMS key id
-        // commandArgs = ["STREAMS", key, id]  → 3 args
-        if (args.size() != 3) {
-            return resp.error("ERR wrong number of arguments for 'xread' command");
+public class xreadCommand implements command {
+    @Override
+    public byte[] execute(List<String> args) {
+        int idx = 0;
+        long timeoutMs = 0;
+        boolean blocking = false;
+
+        // Optional BLOCK
+        if (idx < args.size() && args.get(idx).equalsIgnoreCase("BLOCK")) {
+            if (idx + 1 >= args.size()) {
+                return resp.error("ERR syntax error");
+            }
+            try {
+                timeoutMs = Long.parseLong(args.get(idx + 1));
+            } catch (NumberFormatException e) {
+                return resp.error("ERR timeout is not an integer or out of range");
+            }
+            if (timeoutMs < 0) {
+                return resp.error("ERR timeout is negative");
+            }
+            blocking = true;
+            idx += 2;
         }
 
-        if (!args.get(0).equalsIgnoreCase("STREAMS")) {
+        if (idx >= args.size() || !args.get(idx).equalsIgnoreCase("STREAMS")) {
             return resp.error("ERR syntax error");
         }
+        idx++;
 
-        int remaining = args.size() - 1;   // exclude "STREAMS"
-        if (remaining % 2 != 0) {
+        int remaining = args.size() - idx;
+        if (remaining < 2 || remaining % 2 != 0) {
             return resp.error("ERR Unbalanced XREAD list of streams: for each stream key an ID or '$' must be specified.");
         }
 
-        int n = remaining / 2;   // number of streams
-        List<String> keys = args.subList(1, 1 + n);          // keys at index 1..n
-        List<String> ids  = args.subList(1 + n, args.size()); // ids after keys
+        int n = remaining / 2;
+        List<String> keys = args.subList(idx, idx + n);
+        List<String> ids  = args.subList(idx + n, args.size());
 
-        // Parse IDs
         List<store.StreamId> startAfters = new ArrayList<>();
         for (String idStr : ids) {
             try {
@@ -39,27 +53,26 @@ public class xreadCommand implements  command{
             }
         }
 
-        List<Object> result = store.xreadMulti(keys, startAfters);
-        
+        List<Object> result;
+        if (blocking) {
+            result = store.xreadMultiBlocking(keys, startAfters, timeoutMs);
+        } else {
+            result = store.xreadMulti(keys, startAfters);
+        }
+
         if (result.isEmpty()) {
-            return resp.nullArray();   // *-1\r\n
+            return resp.nullArray();
         }
         return resp.encode(result);
     }
 
     private store.StreamId parseId(String s) {
-        // Special: "-" means minimum (0-0)
-        if (s.equals("-")) {
-            return new store.StreamId(0, 0);
-        }
-        if (s.equals("+")) {
-            return new store.StreamId(Long.MAX_VALUE, Long.MAX_VALUE);
-        }
-        
+        if (s.equals("-")) return new store.StreamId(0, 0);
+        if (s.equals("+")) return new store.StreamId(Long.MAX_VALUE, Long.MAX_VALUE);
         int dash = s.indexOf('-');
         if (dash == -1) {
             long time = Long.parseLong(s);
-            return new store.StreamId(time, 0);   // seq default 0 (exclusive → next entries)
+            return new store.StreamId(time, 0);
         }
         long time = Long.parseLong(s.substring(0, dash));
         long seq = Long.parseLong(s.substring(dash + 1));
