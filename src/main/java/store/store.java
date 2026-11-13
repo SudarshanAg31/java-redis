@@ -97,10 +97,25 @@ public class store {
         Waiter(long deadline) { this.deadline = deadline; }
     }
     
+    private static final Object globalNotifyLock = new Object();
+    // XADD signal ke liye
+    private static void signalXread() {
+        synchronized (globalNotifyLock) {
+            globalNotifyLock.notifyAll();
+        }
+    }
     public static class ListLock {
-        final ReentrantLock lock = new ReentrantLock();//list me ek he time koi add ya delete ker sakta hai bake block 
-        final Condition condition = lock.newCondition();//jo block hai un ko a weak ker ta hai aur signal deta hai
-       //  await()  → Thread ko wait karata hai 😴
+        final ReentrantLock lock = new ReentrantLock();
+        //Reentrant ka matlab hai same thread already lock hold kar raha hai, toh woh dobara bhi wahi lock acquire kar sakta hai.
+        // lock.lock(); // Hold count = 1
+        // lock.lock(); // Hold count = 2
+        // lock.unlock(); // Hold count = 1
+        // lock.unlock(); // Hold count = 0
+        //Isliye ek hi thread same lock ko multiple times acquire kar sakta hai. Har acquisition ka corresponding unlock hona chahiye.
+        final Condition condition = lock.newCondition();
+        //Maan le consumer thread orders stream check karta hai, lekin koi new entry nahi hai.
+        //Ab consumer baar-baar check nahi karna chahta. Woh so jana chahta hai aur new entry aane par wake up hona chahta hai.
+        // await()  → Thread ko wait karata hai 😴
         // signal() → Waiting thread ko wake karta hai ⚡
         final Deque<Waiter> waiters = new ArrayDeque<>();//FIFO queue — kaun kaun wait kar raha hai, order me
     }
@@ -376,6 +391,10 @@ public class store {
             }
             StreamEntry entry=new StreamEntry(newId,new ArrayList<>(fields));
             stream.entries.add(entry);
+            // Signal XREAD waiters
+            synchronized (globalNotifyLock) {
+                globalNotifyLock.notifyAll();
+            }
             return newId.toString();
         } finally {
             ll.lock.unlock();
@@ -442,5 +461,60 @@ public class store {
             }
         }
         return result;   // Outer [stream1, stream2, ...] — empty if none
+    }
+    public static List<Object> xreadMultiBlocking(List<String> keys, List<StreamId> startAfters, long timeoutMs) {
+        long deadline = timeoutMs == 0 ? 0 : System.currentTimeMillis() + timeoutMs;
+        synchronized (globalNotifyLock) {
+            while (true) {
+                // Check for matches (no explicit lock needed for reading;
+                // use list lock for consistency)
+                List<Object> result = new ArrayList<>();
+                for (int i = 0; i < keys.size(); i++) {
+                    String key = keys.get(i);
+                    StreamId startAfter = startAfters.get(i);
+                    ListLock ll = getBlpopLock(key);
+                    ll.lock.lock();
+                    try {
+                        Stream stream = streams.get(key);
+                        if (stream == null) continue;
+                        List<Object> entries = new ArrayList<>();
+                        for (StreamEntry entry : stream.entries) {
+                            if (entry.id.compareTo(startAfter) > 0) {
+                                List<Object> item = new ArrayList<>();
+                                item.add(entry.id.toString());
+                                item.add(entry.fields);
+                                entries.add(item);
+                            }
+                        }
+                        if (!entries.isEmpty()) {
+                            List<Object> wrapper = new ArrayList<>();
+                            wrapper.add(key);
+                            wrapper.add(entries);
+                            result.add(wrapper);
+                        }
+                    } finally {
+                        ll.lock.unlock();
+                    }
+                }
+                if (!result.isEmpty()) {
+                    return result;
+                }
+                // No match — wait on global notification
+                try {
+                    if (timeoutMs > 0) {
+                        long remaining = deadline - System.currentTimeMillis();
+                        if (remaining <= 0) {
+                            return List.of();   // timeout
+                        }
+                        globalNotifyLock.wait(remaining);
+                    } else {
+                        globalNotifyLock.wait();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return List.of();
+                }
+            }
+        }
     }
 }
