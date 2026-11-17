@@ -433,6 +433,14 @@ public class store {
             ll.lock.lock();
             try {
                 Stream stream = streams.get(key);
+                if (startAfter == null) {
+                    if (stream != null && !stream.entries.isEmpty()) {
+                        startAfter = stream.entries.get(stream.entries.size() - 1).id;
+                    } 
+                    else {
+                        startAfter = new StreamId(0, 0);
+                    }
+                }
                 if (stream == null) {
                     continue;   // skip missing stream
                 }
@@ -465,13 +473,29 @@ public class store {
     public static List<Object> xreadMultiBlocking(List<String> keys, List<StreamId> startAfters, long timeoutMs) {
         long deadline = timeoutMs == 0 ? 0 : System.currentTimeMillis() + timeoutMs;
         synchronized (globalNotifyLock) {
+                // Resolve `$` sentinels once (we hold global lock, XADD will wait)
+            List<StreamId> resolvedStarts = new ArrayList<>();
+            for (int i = 0; i < keys.size(); i++) {
+                StreamId start = startAfters.get(i);
+                if (start == null) {
+                    ListLock ll = getBlpopLock(keys.get(i));
+                    ll.lock.lock();
+                    try {
+                        Stream stream = streams.get(keys.get(i));
+                        start = (stream != null && !stream.entries.isEmpty())
+                            ? stream.entries.get(stream.entries.size() - 1).id
+                            : new StreamId(0, 0);
+                    } finally {
+                        ll.lock.unlock();
+                    }
+                }
+                resolvedStarts.add(start);
+            }
             while (true) {
-                // Check for matches (no explicit lock needed for reading;
-                // use list lock for consistency)
                 List<Object> result = new ArrayList<>();
                 for (int i = 0; i < keys.size(); i++) {
                     String key = keys.get(i);
-                    StreamId startAfter = startAfters.get(i);
+                    StreamId startAfter = resolvedStarts.get(i);   // ← FIX: resolvedStarts
                     ListLock ll = getBlpopLock(key);
                     ll.lock.lock();
                     try {
@@ -479,7 +503,7 @@ public class store {
                         if (stream == null) continue;
                         List<Object> entries = new ArrayList<>();
                         for (StreamEntry entry : stream.entries) {
-                            if (entry.id.compareTo(startAfter) > 0) {
+                            if (entry.id.compareTo(startAfter) > 0) {   // ← ab null nahi
                                 List<Object> item = new ArrayList<>();
                                 item.add(entry.id.toString());
                                 item.add(entry.fields);
