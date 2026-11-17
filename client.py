@@ -1,7 +1,7 @@
 import socket
 import sys
 import time
-
+import threading
 
 def encode_resp(*args):
     """Encode a command as RESP array of bulk strings."""
@@ -13,40 +13,58 @@ def encode_resp(*args):
     return out
 
 
+def recv_exact(sock, length):
+    """Read exactly length bytes from the socket or raise if it closes."""
+    chunks = bytearray()
+    while len(chunks) < length:
+        chunk = sock.recv(length - len(chunks))
+        if not chunk:
+            raise ConnectionError("Socket closed while reading RESP response")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def read_resp_line(sock):
+    """Read one RESP line, excluding its trailing CRLF."""
+    line = bytearray()
+    while not line.endswith(b"\r\n"):
+        chunk = sock.recv(1)
+        if not chunk:
+            raise ConnectionError("Socket closed while reading RESP line")
+        line.extend(chunk)
+    return bytes(line[:-2])
+
+
 def decode_resp(sock):
-    """Read one RESP response from socket."""
+    """Read one RESP2 response from socket."""
     first = sock.recv(1)
     if not first:
         return ("CLOSED", None)
 
-    prefix = first.decode()
-    line = b""
-    while not line.endswith(b"\r\n"):
-        line += sock.recv(1)
-    line = line[:-2]  # strip \r\n
+    prefix = first.decode("ascii")
+    line = read_resp_line(sock)
 
     if prefix == "+":
-        return ("SIMPLE", line.decode())
+        return ("SIMPLE", line.decode("utf-8"))
     elif prefix == "-":
-        return ("ERROR", line.decode())
+        return ("ERROR", line.decode("utf-8"))
     elif prefix == ":":
         return ("INTEGER", int(line))
     elif prefix == "$":
         length = int(line)
         if length == -1:
             return ("NULL", None)
-        data = b""
-        while len(data) < length + 2:
-            data += sock.recv(length + 2 - len(data))
-        return ("BULK", data[:-2].decode())
+        data = recv_exact(sock, length + 2)
+        if not data.endswith(b"\r\n"):
+            raise ValueError("Malformed RESP bulk string: missing CRLF")
+        return ("BULK", data[:-2].decode("utf-8"))
     elif prefix == "*":
         count = int(line)
         if count == -1:
             return ("NULL_ARRAY", None)
-        items = [decode_resp(sock) for _ in range(count)]
-        return ("ARRAY", items)
+        return ("ARRAY", [decode_resp(sock) for _ in range(count)])
     else:
-        return ("UNKNOWN", prefix + line.decode())
+        return ("UNKNOWN", prefix + line.decode("utf-8"))
 
 
 def send(sock, *args):
@@ -61,6 +79,186 @@ def send(sock, *args):
     return resp
 
 
+
+def xread_block_client(name, host, port, keys, ids, timeout_ms, results, sent_event=None):
+    """Run XREAD BLOCK on its own connection so other commands can proceed."""
+    client_sock = None
+    try:
+        client_sock = socket.create_connection((host, port), timeout=5)
+        # Give finite BLOCK requests a little extra time to receive the reply.
+        # BLOCK 0 means wait forever, so do not impose a client-side timeout.
+        if timeout_ms == 0:
+            client_sock.settimeout(None)
+        else:
+            client_sock.settimeout(max(5.0, timeout_ms / 1000.0 + 3.0))
+
+        args = ["XREAD", "BLOCK", str(timeout_ms), "STREAMS"] + keys + ids
+        req = encode_resp(*args)
+
+        start = time.monotonic()
+        client_sock.sendall(req)
+        print(f"[{name}] XREAD BLOCK {timeout_ms} sent")
+        if sent_event is not None:
+            sent_event.set()
+
+        resp = decode_resp(client_sock)
+        elapsed = time.monotonic() - start
+        print(f"[{name}] Got after {elapsed:.3f}s: {resp}")
+        results[name] = (resp, elapsed)
+    except Exception as exc:
+        results[name] = (("CLIENT_ERROR", str(exc)), None)
+        print(f"[{name}] Client error: {exc}")
+    finally:
+        if sent_event is not None:
+            sent_event.set()
+        if client_sock is not None:
+            client_sock.close()
+
+
+def run_command(host, port, *args):
+    """Execute one command using a short-lived connection."""
+    with socket.create_connection((host, port), timeout=5) as command_sock:
+        command_sock.sendall(encode_resp(*args))
+        return decode_resp(command_sock)
+
+
+def run_blocking_xread_tests(host, port):
+    """Run all XREAD BLOCK checks."""
+    prefix = f"xread_block_test_{time.time_ns()}"
+    
+    # ---- Test 1: Data already exists ----
+    stream_existing = f"{prefix}_existing"
+    print("\n=== XREAD BLOCK Test 1: Data exists, immediate return ===")
+    print("[Setup] XADD:", run_command(host, port, "XADD", stream_existing, "0-1", "temp", "95"))
+    
+    results = {}
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("A", host, port, [stream_existing], ["0-0"], 1000, results),
+    )
+    t.start()
+    t.join(timeout=3)
+    print("Result:", results.get("A", "Timeout"))
+    
+    # ---- Test 2: Blocks, XADD arrives ----
+    stream_new = f"{prefix}_new"
+    print("\n=== XREAD BLOCK Test 2: XADD arrives while blocked ===")
+    results = {}
+    sent_event = threading.Event()
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("B", host, port, [stream_new], ["0-0"], 3000, results, sent_event),
+    )
+    t.start()
+    sent_event.wait(timeout=2)
+    time.sleep(0.1)
+    print("[XADD] Response:", run_command(host, port, "XADD", stream_new, "0-1", "temp", "96"))
+    t.join(timeout=4)
+    print("Result:", results.get("B", "Timeout"))
+    
+    # ---- Test 3: Timeout ----
+    stream_timeout = f"{prefix}_timeout"
+    print("\n=== XREAD BLOCK Test 3: Timeout ===")
+    results = {}
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("C", host, port, [stream_timeout], ["0-0"], 500, results),
+    )
+    t.start()
+    t.join(timeout=3)
+    print("Result:", results.get("C", "Timeout"))
+    
+    # ---- Test 4: Multi-stream, one gets data ----
+    stream_a = f"{prefix}_a"
+    stream_b = f"{prefix}_b"
+    print("\n=== XREAD BLOCK Test 4: Multi-stream block ===")
+    results = {}
+    sent_event = threading.Event()
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("D", host, port, [stream_a, stream_b], ["0-0", "0-0"], 3000, results, sent_event),
+    )
+    t.start()
+    sent_event.wait(timeout=2)
+    time.sleep(0.1)
+    print("[XADD stream B]:", run_command(host, port, "XADD", stream_b, "0-1", "x", "y"))
+    t.join(timeout=4)
+    print("Result:", results.get("D", "Timeout"))
+    
+    # ---- Test 5: $ blocks, XADD unblocks ----
+    stream_dollar = f"{prefix}_dollar"
+    print("\n=== XREAD BLOCK Test 5: $ with immediate XADD ===")
+    print("[Setup] XADD:", run_command(host, port, "XADD", stream_dollar, "0-1", "temperature", "96"))
+    
+    results = {}
+    sent_event = threading.Event()
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("E", host, port, [stream_dollar], ["$"], 0, results, sent_event),
+    )
+    t.start()
+    sent_event.wait(timeout=2)
+    time.sleep(0.3)   # ensure blocked
+    print("[XADD 0-2]:", run_command(host, port, "XADD", stream_dollar, "0-2", "temperature", "95"))
+    t.join(timeout=3)
+    print("Result:", results.get("E", "Timeout"))
+    # Expect: E returns with [(stream_dollar, [(0-2, [temperature, 95])])]
+    
+    # ---- Test 6: $ with timeout ----
+    print("\n=== XREAD BLOCK Test 6: $ with timeout, no XADD ===")
+    results = {}
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("F", host, port, [stream_dollar], ["$"], 500, results),
+    )
+    t.start()
+    t.join(timeout=3)
+    print("Result:", results.get("F", "Timeout"))
+    # Expect: F returns None after ~500ms
+    
+    # ---- Test 7: $ snapshot behavior ----
+    print("\n=== XREAD BLOCK Test 7: $ snapshot (not dynamic) ===")
+    # Stream now has 0-1, 0-2. $ should resolve to 0-2
+    results = {}
+    sent_event = threading.Event()
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("G", host, port, [stream_dollar], ["$"], 0, results, sent_event),
+    )
+    t.start()
+    sent_event.wait(timeout=2)
+    time.sleep(0.3)
+    print("[XADD 0-3]:", run_command(host, port, "XADD", stream_dollar, "0-3", "x", "y"))
+    t.join(timeout=3)
+    print("Result:", results.get("G", "Timeout"))
+    # Expect: G returns only 0-3 (snapshot was 0-2), not 0-1 or 0-2
+    
+    # ---- Test 8: Non-blocking $ ----
+    print("\n=== XREAD BLOCK Test 8: Non-blocking $ ===")
+    resp = run_command(host, port, "XREAD", "STREAMS", stream_dollar, "$")
+    print(f"Non-blocking $: {resp}")
+    # Expect: (NULL_ARRAY, None) — nil
+    
+    # ---- Test 9: Multiple streams with $ ----
+    stream_t2a = f"{prefix}_t2a"
+    stream_t2b = f"{prefix}_t2b"
+    print("\n=== XREAD BLOCK Test 9: Multi-stream, $ for one ===")
+    run_command(host, port, "XADD", stream_t2a, "0-1", "a", "1")
+    run_command(host, port, "XADD", stream_t2b, "0-5", "b", "2")
+    
+    results = {}
+    sent_event = threading.Event()
+    t = threading.Thread(
+        target=xread_block_client,
+        args=("H", host, port, [stream_t2a, stream_t2b], ["$", "$"], 0, results, sent_event),
+    )
+    t.start()
+    sent_event.wait(timeout=2)
+    time.sleep(0.3)
+    print("[XADD t2b 0-6]:", run_command(host, port, "XADD", stream_t2b, "0-6", "b", "3"))
+    t.join(timeout=3)
+    print("Result:", results.get("H", "Timeout"))
+    # Expect: H returns only t2b's 0-6 (both $ snapshots preserved)
 def main():
     host, port = "127.0.0.1", 6379
     if len(sys.argv) > 1:
@@ -576,8 +774,11 @@ def main():
     send(sock, "XREAD", "STREAMS")               # missing key/id
     send(sock, "XREAD", "STREAMS", "xr")         # missing id
     send(sock, "XREAD", "WRONG", "xr", "0-0")    # wrong keyword
-    send(sock, "XREAD", "STREAMS", "xr", "abc")  # invalid ID
+    send(sock, "XREAD", "STREAMS", "xr", "abc")  # invalid 
     
+    # ---------- XREAD BLOCK concurrency tests ----------
+    run_blocking_xread_tests(host, port)
+
     sock.close()
 
 if __name__ == "__main__":
