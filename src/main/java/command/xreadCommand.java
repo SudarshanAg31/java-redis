@@ -46,10 +46,15 @@ public class xreadCommand implements command {
 
         List<store.StreamId> startAfters = new ArrayList<>();
         for (String idStr : ids) {
-            try {
-                startAfters.add(parseId(idStr));
-            } catch (IllegalArgumentException e) {
-                return resp.error("ERR Invalid stream ID specified as stream command argument");
+            if(idStr.equals("$")){
+                startAfters.add(null);
+            }
+            else{
+                try {
+                    startAfters.add(parseId(idStr));
+                } catch (IllegalArgumentException e) {
+                    return resp.error("ERR Invalid stream ID specified as stream command argument");
+                }
             }
         }
 
