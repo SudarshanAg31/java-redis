@@ -172,8 +172,8 @@ public class store {
     private static final ConcurrentHashMap<String, Entry> data = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
     private static ListLock getBlpopLock(String key) {
-            return blpopLocks.computeIfAbsent(key, k -> new ListLock());
-        }
+        return blpopLocks.computeIfAbsent(key, k -> new ListLock());
+    }
     //normal input with no expiry
     public static void set(String key, String value) {
         data.put(key, new Entry(value,0));
@@ -540,5 +540,20 @@ public class store {
                 }
             }
         }
+    }
+    
+    public static long incr(String key) {
+        final long[] result=new long[1];
+        data.compute(key, (k,entry)->{
+            if(entry==null||entry.isExpired()){
+                result[0]=1L;
+                return new Entry("1", 0);
+            }
+            long current =Long.parseLong(entry.value);
+            long next=current+1;
+            result[0]=next;
+            return new Entry(Long.toString(next),entry.expiryTime);
+        });
+        return result[0];
     }
 }
