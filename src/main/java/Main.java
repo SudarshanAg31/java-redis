@@ -9,6 +9,7 @@ import command.blpopCommand;
 import command.command;
 import command.echoCommand;//server banane ke liye.
 import command.getCommand;
+import command.incrCommand;
 import command.llenCommand;
 import command.lpopCommand;
 import command.lpushCommand;
@@ -94,10 +95,13 @@ public class Main {
         else if (commandName.equalsIgnoreCase("XRANGE")) {
           command = new xrangeCommand();
         }
-         else if (commandName.equalsIgnoreCase("XREAD")) {
+        else if (commandName.equalsIgnoreCase("XREAD")) {
           command = new xreadCommand();
         }
-        else {
+        else if(commandName.equalsIgnoreCase("INCR")){
+          command=new incrCommand();
+        }
+        else{
           out.write(("-ERR unknown command\r\n").getBytes());
           out.flush();
           continue;
