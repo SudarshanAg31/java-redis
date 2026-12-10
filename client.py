@@ -775,11 +775,76 @@ def main():
     send(sock, "XREAD", "STREAMS", "xr")         # missing id
     send(sock, "XREAD", "WRONG", "xr", "0-0")    # wrong keyword
     send(sock, "XREAD", "STREAMS", "xr", "abc")  # invalid 
-    
+
+    # ---------- INCR tests ----------
+    run_incr_tests(host, port)
+
     # ---------- XREAD BLOCK concurrency tests ----------
     run_blocking_xread_tests(host, port)
 
     sock.close()
+
+
+def run_incr_tests(host, port) -> None:
+        """INCR stage 1 — key exists & numeric."""
+        prefix = f"incr_test_{time.time_ns()}"
+
+        # ---- Test 1: SET foo 41 → INCR foo → :42 ----
+        print("\n=== INCR Test 1: Basic increment ===")
+        key = f"{prefix}_foo"
+        print("BASIC:", run_command(host, port, "SET", key, "41"))
+        print("INCR:", run_command(host, port, "INCR", key))
+        print("INCR:", run_command(host, port, "INCR", key))
+        print("GET:", run_command(host, port, "GET", key))
+
+        # ---- Test 2: Zero → 1 ----
+        print("\n=== INCR Test 2: Zero value ===")
+        key2 = f"{prefix}_zero"
+        run_command(host, port, "SET", key2, "0")
+        print("INCR:", run_command(host, port, "INCR", key2))
+
+        # ---- Test 3: Negative value ----
+        print("\n=== INCR Test 3: Negative value ===")
+        key3 = f"{prefix}_neg"
+        run_command(host, port, "SET", key3, "-5")
+        print("INCR:", run_command(host, port, "INCR", key3))
+
+        # ---- Test 4: Large value ----
+        print("\n=== INCR Test 4: Large value ===")
+        key4 = f"{prefix}_big"
+        run_command(host, port, "SET", key4, "2147483647")
+        print("INCR:", run_command(host, port, "INCR", key4))
+
+        # ---- Test 5: Expiry preserve (extra safety) ----
+        print("\n=== INCR Test 5: Expiry preserve ===")
+        key5 = f"{prefix}_exp"
+        run_command(host, port, "SET", key5, "10", "PX", "60000")
+        print("INCR:", run_command(host, port, "INCR", key5))
+        ttl_resp = run_command(host, port, "TTL", key5)
+        print("TTL:", ttl_resp)
+        # Expect INTEGER ~59 — agar -1 aaya to expiry drop bug
+
+        # ---- Test 6: Wrong arity ----
+        print("\n=== INCR Test 6: Errors ===")
+        print("INCR arity:", run_command(host, port, "INCR"))
+        print("INCR arity:", run_command(host, port, "INCR", "k1", "k2"))
+
+        # ---- Test 7: Concurrent INCR (thread safety) ----
+        print("\n=== INCR Test 7: Concurrent (2 threads × 100) ===")
+        ctr = f"{prefix}_ctr"
+        run_command(host, port, "SET", ctr, "0")
+
+        def incr_worker(name, n):
+            with socket.create_connection((host, port), timeout=5) as cs:
+                for _ in range(n):
+                    cs.sendall(encode_resp("INCR", ctr))
+                    decode_resp(cs)
+
+        threads = [threading.Thread(target=incr_worker, args=(f"T{i}", 100)) for i in range(2)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        final = run_command(host, port, "GET", ctr)
+        print(f"Final GET {ctr} -> {final}   (expect BULK '200')")
 
 if __name__ == "__main__":
     main()
