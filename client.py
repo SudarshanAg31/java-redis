@@ -782,6 +782,9 @@ def main():
     # ---------- XREAD BLOCK concurrency tests ----------
     run_blocking_xread_tests(host, port)
 
+    # ---------- MULTI stage 1 tests ----------
+    run_multi_stage1_tests(host, port)
+
     sock.close()
 
 
@@ -845,6 +848,26 @@ def run_incr_tests(host, port) -> None:
         for t in threads: t.join()
         final = run_command(host, port, "GET", ctr)
         print(f"Final GET {ctr} -> {final}   (expect BULK '200')")
+def run_multi_stage1_tests(host, port):
+    """MULTI stage 1 — +OK only."""
+    with socket.create_connection((host, port), timeout=5) as sock_multi:
+        print("\n=== MULTI Test 1: Basic MULTI → +OK ===")
+        send(sock_multi, "MULTI")                    # ('SIMPLE', 'OK')
+
+        print("\n=== MULTI Test 2: MULTI with args ===")
+        send(sock_multi, "MULTI", "foo")             # ('ERROR', "ERR wrong number of arguments for 'multi' command")
+
+        print("\n=== MULTI Test 3: Per-connection isolation ===")
+        send(sock_multi, "MULTI")                    # Client A: +OK
+        with socket.create_connection((host, port), timeout=5) as sock_b:
+            sock_b.sendall(encode_resp("PING"))
+            print(f"[B] PING -> {decode_resp(sock_b)}")   # ('SIMPLE', 'PONG')
+
+        print("\n=== MULTI Test 4: Regression ===")
+        send(sock_multi, "PING")                     # ('SIMPLE', 'PONG')
+        send(sock_multi, "ECHO", "hi")               # ('BULK', 'hi')
+        send(sock_multi, "SET", "k_multi", "v")      # ('SIMPLE', 'OK')
+        send(sock_multi, "GET", "k_multi")           # ('BULK', 'v')
 
 if __name__ == "__main__":
     main()
