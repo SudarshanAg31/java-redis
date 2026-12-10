@@ -14,6 +14,7 @@ import command.llenCommand;
 import command.lpopCommand;
 import command.lpushCommand;
 import command.lrangeCommand;
+import command.multiCommand;
 import command.pingCommand;
 import command.rpushCommand;
 import command.setCommand;
@@ -40,6 +41,7 @@ public class Main {
        }
   }
   public static void handleClient(Socket client) {
+    boolean isMulti=false;
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -100,6 +102,10 @@ public class Main {
         }
         else if(commandName.equalsIgnoreCase("INCR")){
           command=new incrCommand();
+        }
+        else if(commandName.equalsIgnoreCase("MULTI")){
+          command=new multiCommand();
+          isMulti=true;
         }
         else{
           out.write(("-ERR unknown command\r\n").getBytes());
