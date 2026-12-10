@@ -14,7 +14,6 @@ import command.llenCommand;
 import command.lpopCommand;
 import command.lpushCommand;
 import command.lrangeCommand;
-import command.multiCommand;
 import command.pingCommand;
 import command.rpushCommand;
 import command.setCommand;
@@ -57,6 +56,34 @@ public class Main {
         } 
         String commandName = request.get(0);
         List<String> commandArgs = request.subList(1, request.size());
+        if(commandName.equalsIgnoreCase("MULTI")){
+          if(!commandArgs.isEmpty()){
+            out.write("-ERR wrong number of arguments for 'multi' command\r\n".getBytes());
+            out.flush();
+            continue;
+          }
+          isMulti = true;
+          out.write("+OK\r\n".getBytes());
+          out.flush();
+          continue;
+        }
+        if (commandName.equalsIgnoreCase("EXEC")) {
+          if (!commandArgs.isEmpty()) {
+            out.write("-ERR wrong number of arguments for 'exec' command\r\n".getBytes());
+            out.flush();
+            continue;
+          }
+          if (!isMulti) {
+            // Stage 1 — EXEC without MULTI
+            out.write("-ERR EXEC without MULTI\r\n".getBytes());
+            out.flush();
+            continue;
+          }
+          // Stage 2 — queue execute hoga (abhi placeholder)
+          out.write("-ERR EXEC not yet implemented\r\n".getBytes());
+          out.flush();
+          continue;
+        }
         command command;
         if (commandName.equalsIgnoreCase("PING")) {
           command = new pingCommand();
@@ -102,10 +129,6 @@ public class Main {
         }
         else if(commandName.equalsIgnoreCase("INCR")){
           command=new incrCommand();
-        }
-        else if(commandName.equalsIgnoreCase("MULTI")){
-          command=new multiCommand();
-          isMulti=true;
         }
         else{
           out.write(("-ERR unknown command\r\n").getBytes());
