@@ -868,6 +868,20 @@ def run_multi_stage1_tests(host, port):
         send(sock_multi, "ECHO", "hi")               # ('BULK', 'hi')
         send(sock_multi, "SET", "k_multi", "v")      # ('SIMPLE', 'OK')
         send(sock_multi, "GET", "k_multi")           # ('BULK', 'v')
+def run_exec_stage1_tests(host, port):
+    """EXEC stage 1 — EXEC without MULTI → error."""
+    print("\n=== EXEC Test 1: EXEC without MULTI ===")
+    send(sock_exec, "EXEC")                    # ('ERROR', 'ERR EXEC without MULTI')
+
+    print("\n=== EXEC Test 2: Regression — MULTI → +OK ===")
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("MULTI"))
+        print(f"[fresh] MULTI -> {decode_resp(s)}")   # ('SIMPLE', 'OK')
+
+    print("\n=== EXEC Test 3: EXEC with args ===")
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("EXEC", "foo"))
+        print(f"[args] EXEC foo -> {decode_resp(s)}")   # ('ERROR', "ERR wrong number...")
 
 if __name__ == "__main__":
     main()
