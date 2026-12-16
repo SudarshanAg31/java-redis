@@ -80,7 +80,8 @@ public class Main {
             continue;
           }
           // Stage 2 — queue execute hoga (abhi placeholder)
-          out.write("-ERR EXEC not yet implemented\r\n".getBytes());
+          isMulti=false;
+          out.write("*0\r\n".getBytes());
           out.flush();
           continue;
         }
