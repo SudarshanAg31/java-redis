@@ -264,7 +264,13 @@ def main():
     if len(sys.argv) > 1:
         port = int(sys.argv[1])
 
-    sock = socket.create_connection((host, port))
+    try:
+        sock = socket.create_connection((host, port), timeout=5)
+    except OSError as exc:
+        raise SystemExit(
+            f"Cannot connect to Redis server at {host}:{port}. "
+            "Start the server and verify the host/port, then retry."
+        ) from exc
     print(f"Connected to {host}:{port}\n")
 
     # ---------- PING ----------
@@ -871,17 +877,34 @@ def run_multi_stage1_tests(host, port):
 def run_exec_stage1_tests(host, port):
     """EXEC stage 1 — EXEC without MULTI → error."""
     print("\n=== EXEC Test 1: EXEC without MULTI ===")
-    send(sock_exec, "EXEC")                    # ('ERROR', 'ERR EXEC without MULTI')
+    with socket.create_connection((host, port), timeout=5) as sock_exec:
+        send(sock_exec, "EXEC")                    # ('ERROR', 'ERR EXEC without MULTI')
 
     print("\n=== EXEC Test 2: Regression — MULTI → +OK ===")
-    with socket.create_connection((host, port), timeout=5) as s:
-        s.sendall(encode_resp("MULTI"))
-        print(f"[fresh] MULTI -> {decode_resp(s)}")   # ('SIMPLE', 'OK')
+    with socket.create_connection((host, port), timeout=5) as sock_exec_multi:
+        send(sock_exec_multi, "MULTI")             # ('SIMPLE', 'OK')
 
     print("\n=== EXEC Test 3: EXEC with args ===")
-    with socket.create_connection((host, port), timeout=5) as s:
-        s.sendall(encode_resp("EXEC", "foo"))
-        print(f"[args] EXEC foo -> {decode_resp(s)}")   # ('ERROR', "ERR wrong number...")
+    with socket.create_connection((host, port), timeout=5) as sock_exec_args:
+        send(sock_exec_args, "EXEC", "foo")        # ('ERROR', "ERR wrong number...")
+
+
+def run_exec_stage2_tests(host, port):
+    """EXEC stage 2 — empty transaction → *0."""
+    with socket.create_connection((host, port), timeout=5) as sock_exec2:
+        print("\n=== EXEC Stage2 Test 1: MULTI → EXEC (empty) ===")
+        send(sock_exec2, "MULTI")                  # ('SIMPLE', 'OK')
+        send(sock_exec2, "EXEC")                   # ('ARRAY', [])  ← empty array
+
+        print("\n=== EXEC Stage2 Test 2: EXEC after reset → error ===")
+        send(sock_exec2, "EXEC")                   # ('ERROR', 'ERR EXEC without MULTI')
+
+        print("\n=== EXEC Stage2 Test 3: Second empty transaction ===")
+        send(sock_exec2, "MULTI")                  # ('SIMPLE', 'OK')
+        send(sock_exec2, "EXEC")                   # ('ARRAY', [])
+
+        print("\n=== EXEC Stage2 Test 4: Regression — stage 1 ===")
+        send(sock_exec2, "EXEC")                   # ('ERROR', 'ERR EXEC without MULTI')
 
 if __name__ == "__main__":
     main()
