@@ -905,6 +905,43 @@ def run_exec_stage2_tests(host, port):
 
         print("\n=== EXEC Stage2 Test 4: Regression — stage 1 ===")
         send(sock_exec2, "EXEC")                   # ('ERROR', 'ERR EXEC without MULTI')
+def run_multi_stage2_tests(host, port):
+    """MULTI stage 2 — queueing (+QUEUED)."""
+    prefix = f"multi2_{time.time_ns()}"
+    key = f"{prefix}_foo"
+
+    print("\n=== MULTI Stage2 Test 1: Queue SET/INCR/GET ===")
+    send(sock_m2, "MULTI")                       # ('SIMPLE', 'OK')
+    send(sock_m2, "SET", key, "41")              # ('SIMPLE', 'QUEUED')
+    send(sock_m2, "INCR", key)                   # ('SIMPLE', 'QUEUED')
+    send(sock_m2, "GET", key)                    # ('SIMPLE', 'QUEUED')
+
+    # Verify: key exist nahi karti (alag connection se)
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", key))
+        print(f"[other conn] GET {key} -> {decode_resp(s)}")   # ('NULL', None) — execute nahi hua
+
+    send(sock_m2, "EXEC")                        # ('ARRAY', [])  ← stage 2
+
+    # Verify: EXEC ke baad bhi key exist nahi karti
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", key))
+        print(f"[other conn after EXEC] GET {key} -> {decode_resp(s)}")   # ('NULL', None)
+
+    print("\n=== MULTI Stage2 Test 2: Nested MULTI ===")
+    send(sock_m2, "MULTI")                       # ('SIMPLE', 'OK')
+    send(sock_m2, "MULTI")                       # ('ERROR', 'ERR MULTI calls can not be nested')
+    send(sock_m2, "EXEC")                        # ('ARRAY', [])
+
+    print("\n=== MULTI Stage2 Test 3: Unknown command queued too ===")
+    send(sock_m2, "MULTI")
+    send(sock_m2, "FOOBAR")                      # ('SIMPLE', 'QUEUED')  — unknown bhi queue hota hai
+    send(sock_m2, "EXEC")                        # ('ARRAY', [])
+
+    print("\n=== MULTI Stage2 Test 4: Regression — normal commands ===")
+    send(sock_m2, "PING")                        # ('SIMPLE', 'PONG')
+    send(sock_m2, "SET", f"{prefix}_k", "v")     # ('SIMPLE', 'OK')
+    send(sock_m2, "GET", f"{prefix}_k")          # ('BULK', 'v')
 
 if __name__ == "__main__":
     main()
