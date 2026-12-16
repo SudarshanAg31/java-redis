@@ -3,6 +3,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.List;
 
 import command.blpopCommand;
@@ -41,6 +42,7 @@ public class Main {
   }
   public static void handleClient(Socket client) {
     boolean isMulti=false;
+    List<List<String>> queuedCommands=new ArrayList<>();
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -62,7 +64,13 @@ public class Main {
             out.flush();
             continue;
           }
+          if(isMulti){
+            out.write("-ERR MULTI calls can not be nested\r\n".getBytes());
+            out.flush();
+            continue;
+          }
           isMulti = true;
+          queuedCommands.clear();
           out.write("+OK\r\n".getBytes());
           out.flush();
           continue;
@@ -81,7 +89,14 @@ public class Main {
           }
           // Stage 2 — queue execute hoga (abhi placeholder)
           isMulti=false;
+          queuedCommands.clear();
           out.write("*0\r\n".getBytes());
+          out.flush();
+          continue;
+        }
+        if(isMulti){
+          queuedCommands.add(request);
+          out.write("+QUEUED\r\n".getBytes());
           out.flush();
           continue;
         }
