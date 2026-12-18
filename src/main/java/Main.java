@@ -96,6 +96,7 @@ public class Main {
             String qName=queued.get(0);
             List<String>qArgs=queued.subList(1, queued.size());
             byte[]r=executeCommand(qName,qArgs);
+            buf.writeBytes(r); 
           }
           queuedCommands.clear();
           out.write(buf.toByteArray());
