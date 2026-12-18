@@ -1019,5 +1019,62 @@ def run_discard_tests(host, port):
     print("\n=== DISCARD Test 5: Regression — EXEC empty still works ===")
     send(sock_d, "MULTI")
     send(sock_d, "EXEC")                        # ('ARRAY', [])
+def run_tx_failure_tests(host, port):
+    """Transaction failures — error array mein, baaki commands execute."""
+    prefix = f"txfail_{time.time_ns()}"
+
+    print("\n=== TX Fail Test 1: INCR error, baaki commands execute ===")
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+    send(sock_txf, "MULTI")                       # +OK
+    send(sock_txf, "SET", foo, "xyz")             # +QUEUED
+    send(sock_txf, "INCR", foo)                   # +QUEUED (queue time pe validate nahi)
+    send(sock_txf, "SET", bar, "7")               # +QUEUED
+    send(sock_txf, "EXEC")
+    # Expect: ('ARRAY', [('SIMPLE','OK'), ('ERROR','ERR value is not an integer or out of range'), ('SIMPLE','OK')])
+
+    # Verify: foo unchanged, bar set
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", foo))
+        print(f"[verify] GET {foo} -> {decode_resp(s)}")   # ('BULK', 'xyz')
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar))
+        print(f"[verify] GET {bar} -> {decode_resp(s)}")   # ('BULK', '7')
+
+    print("\n=== TX Fail Test 2: Sab commands error ===")
+    k1 = f"{prefix}_k1"
+    k2 = f"{prefix}_k2"
+    send(sock_txf, "SET", k1, "abc")              # normal OK
+    send(sock_txf, "SET", k2, "def")              # normal OK
+    send(sock_txf, "MULTI")
+    send(sock_txf, "INCR", k1)                    # +QUEUED
+    send(sock_txf, "INCR", k2)                    # +QUEUED
+    send(sock_txf, "EXEC")
+    # Expect: ('ARRAY', [('ERROR', 'ERR value is not an integer or out of range'),
+    #                     ('ERROR', 'ERR value is not an integer or out of range')])
+
+    print("\n=== TX Fail Test 3: Error pehle, success baad mein ===")
+    k3 = f"{prefix}_k3"
+    k4 = f"{prefix}_k4"
+    send(sock_txf, "SET", k3, "notnum")
+    send(sock_txf, "MULTI")
+    send(sock_txf, "INCR", k3)                    # +QUEUED (error expect)
+    send(sock_txf, "SET", k4, "ok")               # +QUEUED (success expect)
+    send(sock_txf, "EXEC")
+    # Expect: ('ARRAY', [('ERROR', ...), ('SIMPLE', 'OK')])
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", k4))
+        print(f"[verify] GET {k4} -> {decode_resp(s)}")   # ('BULK', 'ok')
+
+    print("\n=== TX Fail Test 4: Unknown command in transaction ===")
+    send(sock_txf, "MULTI")
+    send(sock_txf, "FOOBAR")                      # +QUEUED (unknown bhi queue hota hai)
+    send(sock_txf, "SET", f"{prefix}_after", "ok")  # +QUEUED
+    send(sock_txf, "EXEC")
+    # Expect: ('ARRAY', [('ERROR', 'ERR unknown command'), ('SIMPLE', 'OK')])
+
+    print("\n=== TX Fail Test 5: Error ke baad EXEC reset ===")
+    send(sock_txf, "EXEC")                        # ('ERROR', 'ERR EXEC without MULTI')
+    send(sock_txf, "PING")                        # ('SIMPLE', 'PONG')
 if __name__ == "__main__":
     main()
