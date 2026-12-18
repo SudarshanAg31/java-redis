@@ -942,6 +942,43 @@ def run_multi_stage2_tests(host, port):
     send(sock_m2, "PING")                        # ('SIMPLE', 'PONG')
     send(sock_m2, "SET", f"{prefix}_k", "v")     # ('SIMPLE', 'OK')
     send(sock_m2, "GET", f"{prefix}_k")          # ('BULK', 'v')
+def run_exec_stage3_tests(host, port):
+    """EXEC stage 3 — execute queued commands, return array."""
+    prefix = f"exec3_{time.time_ns()}"
+    key = f"{prefix}_foo"
+
+    print("\n=== EXEC Stage3 Test 1: SET + INCR ===")
+    send(sock_e3, "MULTI")
+    send(sock_e3, "SET", key, "41")
+    send(sock_e3, "INCR", key)
+    send(sock_e3, "EXEC")                 # ('ARRAY', [('SIMPLE','OK'), ('INTEGER',42)])
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", key))
+        print(f"[verify] GET {key} -> {decode_resp(s)}")   # ('BULK', '42')
+
+    print("\n=== EXEC Stage3 Test 2: Empty transaction ===")
+    send(sock_e3, "MULTI")
+    send(sock_e3, "EXEC")                 # ('ARRAY', [])
+
+    print("\n=== EXEC Stage3 Test 3: Order matters ===")
+    key2 = f"{prefix}_order"
+    send(sock_e3, "MULTI")
+    send(sock_e3, "GET", key2)            # QUEUED — nil expect
+    send(sock_e3, "SET", key2, "hello")   # QUEUED
+    send(sock_e3, "GET", key2)            # QUEUED — "hello" expect
+    send(sock_e3, "EXEC")                 # ('ARRAY', [('NULL',None), ('SIMPLE','OK'), ('BULK','hello')])
+
+    print("\n=== EXEC Stage3 Test 4: Error inside transaction ===")
+    key3 = f"{prefix}_nonnum"
+    send(sock_e3, "SET", key3, "xyz")
+    send(sock_e3, "MULTI")
+    send(sock_e3, "INCR", key3)           # QUEUED
+    send(sock_e3, "EXEC")                 # ('ARRAY', [('ERROR', 'ERR value is not an integer or out of range')])
+
+    print("\n=== EXEC Stage3 Test 5: Regression — EXEC reset ===")
+    send(sock_e3, "EXEC")                 # ('ERROR', 'ERR EXEC without MULTI')
+    send(sock_e3, "PING")                 # ('SIMPLE', 'PONG')
 
 if __name__ == "__main__":
     main()
