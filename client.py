@@ -979,6 +979,45 @@ def run_exec_stage3_tests(host, port):
     print("\n=== EXEC Stage3 Test 5: Regression — EXEC reset ===")
     send(sock_e3, "EXEC")                 # ('ERROR', 'ERR EXEC without MULTI')
     send(sock_e3, "PING")                 # ('SIMPLE', 'PONG')
+def run_discard_tests(host, port):
+    """DISCARD — abort transaction."""
+    prefix = f"discard_{time.time_ns()}"
+    key = f"{prefix}_foo"
 
+    print("\n=== DISCARD Test 1: MULTI → SET → DISCARD → EXEC fails ===")
+    send(sock_d, "MULTI")                       # ('SIMPLE', 'OK')
+    send(sock_d, "SET", key, "41")              # ('SIMPLE', 'QUEUED')
+    send(sock_d, "DISCARD")                     # ('SIMPLE', 'OK')
+    # ab EXEC without MULTI error dega
+    send(sock_d, "EXEC")                        # ('ERROR', 'ERR EXEC without MULTI')
+    # foo exist nahi karta
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", key))
+        print(f"[verify] GET {key} -> {decode_resp(s)}")   # ('NULL', None)
+
+    print("\n=== DISCARD Test 2: DISCARD without MULTI ===")
+    send(sock_d, "DISCARD")                     # ('ERROR', 'ERR DISCARD without MULTI')
+
+    print("\n=== DISCARD Test 3: DISCARD with args ===")
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("DISCARD", "foo"))
+        print(f"[args] DISCARD foo -> {decode_resp(s)}")   # ('ERROR', "ERR wrong number of arguments...")
+
+    print("\n=== DISCARD Test 4: Fresh transaction after DISCARD ===")
+    key2 = f"{prefix}_bar"
+    send(sock_d, "MULTI")                       # ('SIMPLE', 'OK')
+    send(sock_d, "SET", key2, "99")             # ('SIMPLE', 'QUEUED')
+    send(sock_d, "DISCARD")                     # ('SIMPLE', 'OK')
+    send(sock_d, "MULTI")                       # ('SIMPLE', 'OK')
+    send(sock_d, "SET", key2, "100")            # ('SIMPLE', 'QUEUED')
+    send(sock_d, "EXEC")                        # ('ARRAY', [('SIMPLE', 'OK')])
+    # verify bar = 100 (foo ka stale SET nahi execute hua)
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", key2))
+        print(f"[verify] GET {key2} -> {decode_resp(s)}")   # ('BULK', '100')
+
+    print("\n=== DISCARD Test 5: Regression — EXEC empty still works ===")
+    send(sock_d, "MULTI")
+    send(sock_d, "EXEC")                        # ('ARRAY', [])
 if __name__ == "__main__":
     main()
