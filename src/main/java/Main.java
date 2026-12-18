@@ -102,6 +102,24 @@ public class Main {
           out.flush();
           continue;
         }
+        // ============ DISCARD (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("DISCARD")) {
+            if (!commandArgs.isEmpty()) {
+                out.write("-ERR wrong number of arguments for 'discard' command\r\n".getBytes());
+                out.flush();
+                continue;
+            }
+            if (!isMulti) {
+                out.write("-ERR DISCARD without MULTI\r\n".getBytes());
+                out.flush();
+                continue;
+            }
+            isMulti = false;
+            queuedCommands.clear();
+            out.write("+OK\r\n".getBytes());
+            out.flush();
+            continue;
+        }
         // ============ isMulti == true → QUEUE ============
         if(isMulti){
           queuedCommands.add(new ArrayList<>(request));
