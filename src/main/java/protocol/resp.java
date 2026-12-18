@@ -39,6 +39,9 @@ public class resp {
         return ("-" + message + "\r\n").getBytes(StandardCharsets.UTF_8);
     }
     public static byte[] encode(Object value){
+        if(value instanceof byte[] b){
+            return b;
+        }
         if(value instanceof String){
             return bulkString((String)value);
         }
