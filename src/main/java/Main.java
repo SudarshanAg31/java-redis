@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -58,6 +59,7 @@ public class Main {
         } 
         String commandName = request.get(0);
         List<String> commandArgs = request.subList(1, request.size());
+        // ============ MULTI ============
         if(commandName.equalsIgnoreCase("MULTI")){
           if(!commandArgs.isEmpty()){
             out.write("-ERR wrong number of arguments for 'multi' command\r\n".getBytes());
@@ -75,6 +77,7 @@ public class Main {
           out.flush();
           continue;
         }
+         // ============ EXEC ============
         if (commandName.equalsIgnoreCase("EXEC")) {
           if (!commandArgs.isEmpty()) {
             out.write("-ERR wrong number of arguments for 'exec' command\r\n".getBytes());
@@ -87,71 +90,27 @@ public class Main {
             out.flush();
             continue;
           }
-          // Stage 2 — queue execute hoga (abhi placeholder)
-          isMulti=false;
+          ByteArrayOutputStream buf =new ByteArrayOutputStream();
+          buf.writeBytes(("*" + queuedCommands.size() + "\r\n").getBytes());
+          for(List<String> queued:queuedCommands){
+            String qName=queued.get(0);
+            List<String>qArgs=queued.subList(1, queued.size());
+            byte[]r=executeCommand(qName,qArgs);
+          }
           queuedCommands.clear();
-          out.write("*0\r\n".getBytes());
+          out.write(buf.toByteArray());
           out.flush();
           continue;
         }
+        // ============ isMulti == true → QUEUE ============
         if(isMulti){
-          queuedCommands.add(request);
+          queuedCommands.add(new ArrayList<>(request));
           out.write("+QUEUED\r\n".getBytes());
           out.flush();
           continue;
         }
-        command command;
-        if (commandName.equalsIgnoreCase("PING")) {
-          command = new pingCommand();
-        } 
-        else if (commandName.equalsIgnoreCase("ECHO")) {
-          command = new echoCommand();
-        } 
-        else if (commandName.equalsIgnoreCase("SET")){
-          command=new setCommand();
-        }
-        else if (commandName.equalsIgnoreCase("GET")){
-          command=new getCommand();
-        }
-        else if (commandName.equalsIgnoreCase("RPUSH")) {     
-          command = new rpushCommand();
-        }
-        else if (commandName.equalsIgnoreCase("LRANGE")) {     
-          command = new lrangeCommand();
-        }
-        else if(commandName.equalsIgnoreCase("LPUSH")){
-          command=new lpushCommand();
-        }
-        else if(commandName.equalsIgnoreCase("LLEN")){
-          command=new llenCommand();
-        }
-        else if(commandName.equalsIgnoreCase("LPOP")){
-          command=new lpopCommand();
-        }
-        else if (commandName.equalsIgnoreCase("BLPOP")) {
-          command = new blpopCommand();
-        }
-        else if (commandName.equalsIgnoreCase("TYPE")) {
-          command = new typeCommand();
-        }
-        else if (commandName.equalsIgnoreCase("XADD")) {
-          command = new xaddCommand();
-        }
-        else if (commandName.equalsIgnoreCase("XRANGE")) {
-          command = new xrangeCommand();
-        }
-        else if (commandName.equalsIgnoreCase("XREAD")) {
-          command = new xreadCommand();
-        }
-        else if(commandName.equalsIgnoreCase("INCR")){
-          command=new incrCommand();
-        }
-        else{
-          out.write(("-ERR unknown command\r\n").getBytes());
-          out.flush();
-          continue;
-        }
-        byte[] response = command.execute(commandArgs);
+        // ============ Normal dispatch (isMulti == false) ============
+        byte[] response =executeCommand (commandName,commandArgs);
         out.write(response);
         out.flush();
       }
@@ -161,4 +120,57 @@ public class Main {
       throw new RuntimeException(e);
     }
   }
+
+  private static byte[] executeCommand(String commandName, List<String> commandArgs) {
+    command command;
+    if (commandName.equalsIgnoreCase("PING")) {
+        command = new pingCommand();
+    }
+    else if (commandName.equalsIgnoreCase("ECHO")) {
+        command = new echoCommand();
+    }
+    else if (commandName.equalsIgnoreCase("SET")) {
+        command = new setCommand();
+    }
+    else if (commandName.equalsIgnoreCase("GET")) {
+        command = new getCommand();
+    }
+    else if (commandName.equalsIgnoreCase("RPUSH")) {
+        command = new rpushCommand();
+    }
+    else if (commandName.equalsIgnoreCase("LRANGE")) {
+        command = new lrangeCommand();
+    }
+    else if (commandName.equalsIgnoreCase("LPUSH")) {
+        command = new lpushCommand();
+    }
+    else if (commandName.equalsIgnoreCase("LLEN")) {
+        command = new llenCommand();
+    }
+    else if (commandName.equalsIgnoreCase("LPOP")) {
+        command = new lpopCommand();
+    }
+    else if (commandName.equalsIgnoreCase("BLPOP")) {
+        command = new blpopCommand();
+    }
+    else if (commandName.equalsIgnoreCase("TYPE")) {
+        command = new typeCommand();
+    }
+    else if (commandName.equalsIgnoreCase("XADD")) {
+        command = new xaddCommand();
+    }
+    else if (commandName.equalsIgnoreCase("XRANGE")) {
+        command = new xrangeCommand();
+    }
+    else if (commandName.equalsIgnoreCase("XREAD")) {
+        command = new xreadCommand();
+    }
+    else if (commandName.equalsIgnoreCase("INCR")) {
+        command = new incrCommand();
+    }
+    else {
+        return "-ERR unknown command\r\n".getBytes();
+    }
+    return command.execute(commandArgs);
+}
 } 
