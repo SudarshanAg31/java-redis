@@ -5,7 +5,9 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import command.blpopCommand;
 import command.command;
@@ -44,6 +46,7 @@ public class Main {
   public static void handleClient(Socket client) {
     boolean isMulti=false;
     List<List<String>> queuedCommands=new ArrayList<>();
+    Set<String> watchedKeys = new HashSet<>(); 
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -59,6 +62,25 @@ public class Main {
         } 
         String commandName = request.get(0);
         List<String> commandArgs = request.subList(1, request.size());
+        // ============ WATCH (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("WATCH")) {
+          if (commandArgs.isEmpty()) {
+              out.write("-ERR wrong number of arguments for 'watch' command\r\n".getBytes());
+              out.flush();
+              continue;
+          }
+          if (isMulti) {
+              out.write("-ERR WATCH inside MULTI is not allowed\r\n".getBytes());
+              out.flush();
+              continue;
+          }
+          for (String key : commandArgs) {
+              watchedKeys.add(key);                   // store (next stage ke liye)
+          }
+          out.write("+OK\r\n".getBytes());
+          out.flush();
+          continue;
+        }
         // ============ MULTI ============
         if(commandName.equalsIgnoreCase("MULTI")){
           if(!commandArgs.isEmpty()){
