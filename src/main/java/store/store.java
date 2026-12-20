@@ -171,22 +171,26 @@ public class store {
     private static final ConcurrentHashMap<String, ListLock> blpopLocks = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Entry> data = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
     private static ListLock getBlpopLock(String key) {
         return blpopLocks.computeIfAbsent(key, k -> new ListLock());
     }
     //normal input with no expiry
     public static void set(String key, String value) {
         data.put(key, new Entry(value,0));
+        bumpVersion(key);   
     }
     //set with expiry with millisecond from now
     public static void setWithExpiryMs(String key,String value,long ttlMs){
         long expiryTime=System.currentTimeMillis()+ttlMs;
         data.put(key,new Entry(value, expiryTime));
+        bumpVersion(key);   
     }
     //set with expiry with second from now
     public static void setWithExpirySec(String key, String value, long ttlSec){
         long expiryTime = System.currentTimeMillis() + ttlSec * 1000L;
         data.put(key, new Entry(value, expiryTime));
+        bumpVersion(key);   
     }
     
     public static int rpush(String key, List<String> values) {
@@ -195,6 +199,7 @@ public class store {
         try {
             List<String> list = lists.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>());
             list.addAll(values);
+            bumpVersion(key);   
             if (!ll.waiters.isEmpty()) {
                 ll.condition.signalAll();
             }
@@ -212,6 +217,7 @@ public class store {
             List<String> reversed = new ArrayList<>(values);
             Collections.reverse(reversed);
             list.addAll(0, reversed);
+            bumpVersion(key);   
             if (!ll.waiters.isEmpty()) {
                 ll.condition.signalAll();
             }
@@ -261,6 +267,7 @@ public class store {
                 if (list != null && !list.isEmpty() && ll.waiters.peekFirst() == me) {
                     ll.waiters.pollFirst();
                     String val = list.remove(0);
+                    bumpVersion(key);   
                     if (!list.isEmpty() && !ll.waiters.isEmpty()) {
                         ll.condition.signalAll();
                     }
@@ -310,6 +317,7 @@ public class store {
             if (list == null || list.isEmpty()) {
                 return null;
             }
+            bumpVersion(key);   
             return list.remove(0);
         } finally {
             ll.lock.unlock();
@@ -330,6 +338,7 @@ public class store {
         }
         List<String> removed = new ArrayList<>(list.subList(0, n));
         list.subList(0, n).clear();
+        bumpVersion(key);   
         // Koi waiter ko signal do (agar aur elements bache)
         if (!list.isEmpty() && !ll.waiters.isEmpty()) {
             ll.condition.signalAll();
@@ -391,6 +400,7 @@ public class store {
             }
             StreamEntry entry=new StreamEntry(newId,new ArrayList<>(fields));
             stream.entries.add(entry);
+            bumpVersion(key);   
             // Signal XREAD waiters
             synchronized (globalNotifyLock) {
                 globalNotifyLock.notifyAll();
@@ -554,6 +564,15 @@ public class store {
             result[0]=next;
             return new Entry(Long.toString(next),entry.expiryTime);
         });
+        bumpVersion(key);   
         return result[0];
+    }
+
+    public static long getVersion(String key){
+        return keyVersions.getOrDefault(key,0L);
+    }
+
+    public static void bumpVersion(String key){
+        keyVersions.merge(key, 1L, Long::sum);
     }
 }
