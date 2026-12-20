@@ -5,9 +5,9 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 import command.blpopCommand;
 import command.command;
@@ -26,6 +26,7 @@ import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
 import protocol.respParser;
+import store.store;
 
 public class Main {
   public static void main(String[] args){
@@ -46,7 +47,7 @@ public class Main {
   public static void handleClient(Socket client) {
     boolean isMulti=false;
     List<List<String>> queuedCommands=new ArrayList<>();
-    Set<String> watchedKeys = new HashSet<>(); 
+    Map<String,Long> watchedKeys = new HashMap<>(); 
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -75,7 +76,7 @@ public class Main {
               continue;
           }
           for (String key : commandArgs) {
-              watchedKeys.add(key);                   // store (next stage ke liye)
+              watchedKeys.put(key,store.getVersion(key));                   // store (next stage ke liye)
           }
           out.write("+OK\r\n".getBytes());
           out.flush();
@@ -112,7 +113,22 @@ public class Main {
             out.flush();
             continue;
           }
-          ByteArrayOutputStream buf =new ByteArrayOutputStream();
+          boolean aborted=false;
+          for(Map.Entry<String,Long>e:watchedKeys.entrySet()){
+            if(store.getVersion(e.getKey())!=e.getValue()){
+              aborted=true;
+              break;
+            }
+          }
+          if (aborted) {
+            isMulti = false;
+            queuedCommands.clear();
+            watchedKeys.clear();
+            out.write("*-1\r\n".getBytes());                 // ← null array
+            out.flush();
+            continue;
+          }
+        ByteArrayOutputStream buf =new ByteArrayOutputStream();
           buf.writeBytes(("*" + queuedCommands.size() + "\r\n").getBytes());
           for(List<String> queued:queuedCommands){
             String qName=queued.get(0);
@@ -139,6 +155,7 @@ public class Main {
             }
             isMulti = false;
             queuedCommands.clear();
+            watchedKeys.clear();
             out.write("+OK\r\n".getBytes());
             out.flush();
             continue;
