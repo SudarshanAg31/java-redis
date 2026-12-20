@@ -1076,5 +1076,27 @@ def run_tx_failure_tests(host, port):
     print("\n=== TX Fail Test 5: Error ke baad EXEC reset ===")
     send(sock_txf, "EXEC")                        # ('ERROR', 'ERR EXEC without MULTI')
     send(sock_txf, "PING")                        # ('SIMPLE', 'PONG')
+def run_watch_stage1_tests(host, port):
+    """WATCH stage 1 — +OK only."""
+    print("\n=== WATCH Test 1: Basic WATCH → +OK ===")
+    send(sock_w, "WATCH", "mykey")               # ('SIMPLE', 'OK')
+
+    print("\n=== WATCH Test 2: Multiple keys ===")
+    send(sock_w, "WATCH", "k1", "k2", "k3")      # ('SIMPLE', 'OK')
+
+    print("\n=== WATCH Test 3: No args → error ===")
+    send(sock_w, "WATCH")                        # ('ERROR', "ERR wrong number of arguments for 'watch' command")
+
+    print("\n=== WATCH Test 4: WATCH inside MULTI → error ===")
+    send(sock_w, "MULTI")                        # ('SIMPLE', 'OK')
+    send(sock_w, "WATCH", "key")                 # ('ERROR', 'ERR WATCH inside MULTI is not allowed')
+    send(sock_w, "EXEC")                         # ('ARRAY', [])
+
+    print("\n=== WATCH Test 5: Regression — MULTI/EXEC still work ===")
+    key = f"watch_reg_{time.time_ns()}"
+    send(sock_w, "MULTI")
+    send(sock_w, "SET", key, "41")
+    send(sock_w, "INCR", key)
+    send(sock_w, "EXEC")      
 if __name__ == "__main__":
     main()
