@@ -1098,5 +1098,84 @@ def run_watch_stage1_tests(host, port):
     send(sock_w, "SET", key, "41")
     send(sock_w, "INCR", key)
     send(sock_w, "EXEC")      
+def run_watch_exec_tests(host, port):
+    """WATCH + EXEC — optimistic locking."""
+    prefix = f"wexec_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+
+    print("\n=== WATCH+EXEC Test 1: Watched key modified → abort ===")
+    # Setup
+    send(sock_we, "SET", foo, "100")             # +OK
+
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    # Client A: WATCH foo → MULTI → SET bar 300
+    send(sock_a, "WATCH", foo)                   # +OK
+    send(sock_a, "MULTI")                        # +OK
+    send(sock_a, "SET", bar, "300")              # +QUEUED
+
+    # Client B: SET foo 999 (modify watched key)
+    send(sock_b, "SET", foo, "999")              # +OK
+
+    # Client A: EXEC → *-1 (abort)
+    send(sock_a, "EXEC")                         # ('NULL_ARRAY', None)
+
+    # Verify: bar exist nahi karta (discarded)
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar))
+        print(f"[verify] GET {bar} -> {decode_resp(s)}")   # ('NULL', None)
+    # Verify: foo = 999 (B ka SET)
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", foo))
+        print(f"[verify] GET {foo} -> {decode_resp(s)}")   # ('BULK', '999')
+
+    print("\n=== WATCH+EXEC Test 2: No modification → normal execute ===")
+    foo2 = f"{prefix}_foo2"
+    bar2 = f"{prefix}_bar2"
+    send(sock_we, "SET", foo2, "100")
+
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    send(sock_a2, "WATCH", foo2)                 # +OK
+    send(sock_a2, "MULTI")                       # +OK
+    send(sock_a2, "SET", bar2, "300")            # +QUEUED
+    send(sock_a2, "EXEC")                        # ('ARRAY', [('SIMPLE', 'OK')])
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar2))
+        print(f"[verify] GET {bar2} -> {decode_resp(s)}")   # ('BULK', '300')
+
+    print("\n=== WATCH+EXEC Test 3: WATCH → EXEC without modify ===")
+    foo3 = f"{prefix}_foo3"
+    send(sock_we, "SET", foo3, "1")
+    sock_a3 = socket.create_connection((host, port), timeout=5)
+    send(sock_a3, "WATCH", foo3)                 # +OK
+    send(sock_a3, "MULTI")                       # +OK
+    send(sock_a3, "INCR", foo3)                  # +QUEUED
+    send(sock_a3, "EXEC")                        # ('ARRAY', [('INTEGER', 2)])
+
+    print("\n=== WATCH+EXEC Test 4: After EXEC, watch cleared ===")
+    send(sock_a3, "MULTI")                       # +OK
+    send(sock_a3, "SET", f"{prefix}_x", "1")     # +QUEUED
+    # B modifies foo3 — A ka watch clear ho gaya, abort nahi hoga
+    send(sock_we, "SET", foo3, "999")            # +OK
+    send(sock_a3, "EXEC")                        # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    print("\n=== WATCH+EXEC Test 5: DISCARD clears watch ===")
+    foo5 = f"{prefix}_foo5"
+    send(sock_we, "SET", foo5, "1")
+    sock_a5 = socket.create_connection((host, port), timeout=5)
+    send(sock_a5, "WATCH", foo5)                 # +OK
+    send(sock_a5, "MULTI")                       # +OK
+    send(sock_a5, "DISCARD")                     # +OK (watch clear)
+    # B modifies foo5
+    send(sock_we, "SET", foo5, "999")            # +OK
+    send(sock_a5, "MULTI")                       # +OK
+    send(sock_a5, "SET", f"{prefix}_y", "1")     # +QUEUED
+    send(sock_a5, "EXEC")                        # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    sock_a.close(); sock_b.close()
+    sock_a2.close(); sock_a3.close(); sock_a5.close()
 if __name__ == "__main__":
     main()
