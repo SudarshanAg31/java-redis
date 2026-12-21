@@ -63,25 +63,6 @@ public class Main {
         } 
         String commandName = request.get(0);
         List<String> commandArgs = request.subList(1, request.size());
-        // ============ WATCH (inline — queue nahi hota) ============
-        if (commandName.equalsIgnoreCase("WATCH")) {
-          if (commandArgs.isEmpty()) {
-              out.write("-ERR wrong number of arguments for 'watch' command\r\n".getBytes());
-              out.flush();
-              continue;
-          }
-          if (isMulti) {
-              out.write("-ERR WATCH inside MULTI is not allowed\r\n".getBytes());
-              out.flush();
-              continue;
-          }
-          for (String key : commandArgs) {
-              watchedKeys.put(key,store.getVersion(key));                   // store (next stage ke liye)
-          }
-          out.write("+OK\r\n".getBytes());
-          out.flush();
-          continue;
-        }
         // ============ MULTI ============
         if(commandName.equalsIgnoreCase("MULTI")){
           if(!commandArgs.isEmpty()){
@@ -101,8 +82,8 @@ public class Main {
           continue;
         }
          // ============ EXEC ============
-        if (commandName.equalsIgnoreCase("EXEC")) {
-          if (!commandArgs.isEmpty()) {
+         if (commandName.equalsIgnoreCase("EXEC")) {
+           if (!commandArgs.isEmpty()) {
             out.write("-ERR wrong number of arguments for 'exec' command\r\n".getBytes());
             out.flush();
             continue;
@@ -128,7 +109,9 @@ public class Main {
             out.flush();
             continue;
           }
-        ByteArrayOutputStream buf =new ByteArrayOutputStream();
+          isMulti = false;                                      
+          watchedKeys.clear();     
+          ByteArrayOutputStream buf =new ByteArrayOutputStream();
           buf.writeBytes(("*" + queuedCommands.size() + "\r\n").getBytes());
           for(List<String> queued:queuedCommands){
             String qName=queued.get(0);
@@ -137,24 +120,56 @@ public class Main {
             buf.writeBytes(r); 
           }
           queuedCommands.clear();
+          watchedKeys.clear();
           out.write(buf.toByteArray());
           out.flush();
           continue;
         }
         // ============ DISCARD (inline — queue nahi hota) ============
         if (commandName.equalsIgnoreCase("DISCARD")) {
+          if (!commandArgs.isEmpty()) {
+            out.write("-ERR wrong number of arguments for 'discard' command\r\n".getBytes());
+              out.flush();
+              continue;
+            }
+          if (!isMulti) {
+            out.write("-ERR DISCARD without MULTI\r\n".getBytes());
+            out.flush();
+            continue;
+          }
+          isMulti = false;
+          queuedCommands.clear();
+          watchedKeys.clear();
+          out.write("+OK\r\n".getBytes());
+          out.flush();
+          continue;
+        }
+        // ============ WATCH (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("WATCH")) {
+          if (commandArgs.isEmpty()) {
+              out.write("-ERR wrong number of arguments for 'watch' command\r\n".getBytes());
+              out.flush();
+              continue;
+          }
+          if (isMulti) {
+              out.write("-ERR WATCH inside MULTI is not allowed\r\n".getBytes());
+              out.flush();
+              continue;
+          }
+          for (String key : commandArgs) {
+              watchedKeys.put(key,store.getVersion(key));                   // store (next stage ke liye)
+          }
+          out.write("+OK\r\n".getBytes());
+          out.flush();
+          continue;
+        }
+        // ============ UNWATCH (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("UNWATCH")) {
             if (!commandArgs.isEmpty()) {
-                out.write("-ERR wrong number of arguments for 'discard' command\r\n".getBytes());
+                out.write("-ERR wrong number of arguments for 'unwatch' command\r\n".getBytes());
                 out.flush();
                 continue;
             }
-            if (!isMulti) {
-                out.write("-ERR DISCARD without MULTI\r\n".getBytes());
-                out.flush();
-                continue;
-            }
-            isMulti = false;
-            queuedCommands.clear();
             watchedKeys.clear();
             out.write("+OK\r\n".getBytes());
             out.flush();
