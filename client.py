@@ -1177,5 +1177,334 @@ def run_watch_exec_tests(host, port):
 
     sock_a.close(); sock_b.close()
     sock_a2.close(); sock_a3.close(); sock_a5.close()
+def run_watch_multi_keys_tests(host, port):
+    """WATCH multiple keys — any modify → abort."""
+    prefix = f"wmk_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+    baz = f"{prefix}_baz"
+
+    # Setup
+    send(sock_wmk, "SET", foo, "100")
+    send(sock_wmk, "SET", bar, "200")
+    send(sock_wmk, "SET", baz, "300")
+
+    print("\n=== WATCH Multi-Key Test 1: bar modify → abort ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "WATCH", foo, bar, baz)         # +OK
+    send(sock_b, "SET", bar, "999")              # +OK — bar modify
+    send(sock_a, "MULTI")                        # +OK
+    send(sock_a, "SET", foo, "400")              # +QUEUED
+    send(sock_a, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", foo))
+        print(f"[verify] GET {foo} -> {decode_resp(s)}")   # ('BULK', '100') — unchanged
+
+    print("\n=== WATCH Multi-Key Test 2: foo modify → abort ===")
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    sock_b2 = socket.create_connection((host, port), timeout=5)
+    send(sock_a2, "WATCH", foo, bar)             # +OK
+    send(sock_b2, "SET", foo, "555")             # +OK — foo modify
+    send(sock_a2, "MULTI")                       # +OK
+    send(sock_a2, "SET", bar, "888")             # +QUEUED
+    send(sock_a2, "EXEC")                        # ('NULL_ARRAY', None)
+
+    print("\n=== WATCH Multi-Key Test 3: baz modify → abort ===")
+    sock_a3 = socket.create_connection((host, port), timeout=5)
+    sock_b3 = socket.create_connection((host, port), timeout=5)
+    send(sock_a3, "WATCH", foo, bar, baz)        # +OK
+    send(sock_b3, "SET", baz, "777")             # +OK — baz modify
+    send(sock_a3, "MULTI")                       # +OK
+    send(sock_a3, "SET", foo, "1")               # +QUEUED
+    send(sock_a3, "EXEC")                        # ('NULL_ARRAY', None)
+
+    print("\n=== WATCH Multi-Key Test 4: No modify → normal execute ===")
+    sock_a4 = socket.create_connection((host, port), timeout=5)
+    send(sock_a4, "WATCH", foo, bar, baz)        # +OK
+    send(sock_a4, "MULTI")                       # +OK
+    send(sock_a4, "SET", f"{prefix}_qux", "1")   # +QUEUED
+    send(sock_a4, "EXEC")                        # ('ARRAY', [('SIMPLE', 'OK')])
+
+    print("\n=== WATCH Multi-Key Test 5: WATCH twice (different keys) ===")
+    sock_a5 = socket.create_connection((host, port), timeout=5)
+    sock_b5 = socket.create_connection((host, port), timeout=5)
+    send(sock_a5, "WATCH", foo)                  # +OK
+    send(sock_a5, "WATCH", bar)                  # +OK — bar bhi watch
+    send(sock_b5, "SET", bar, "12345")           # +OK — bar modify
+    send(sock_a5, "MULTI")                       # +OK
+    send(sock_a5, "SET", baz, "2")               # +QUEUED
+    send(sock_a5, "EXEC")                        # ('NULL_ARRAY', None) — abort
+
+    for s in [sock_a, sock_b, sock_a2, sock_b2, sock_a3, sock_b3, sock_a4, sock_a5, sock_b5]:
+        s.close()
+def run_watch_nonexistent_tests(host, port):
+    """WATCH non-existent keys — create → abort."""
+    prefix = f"wne_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+
+    print("\n=== WATCH Non-Existent Test 1: Missing key → SET → abort ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "WATCH", foo)                    # +OK (foo missing, version 0)
+    send(sock_b, "SET", foo, "300")               # +OK (foo create, version 1)
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", bar, "500")               # +QUEUED
+    send(sock_a, "EXEC")                          # ('NULL_ARRAY', None) — abort
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar))
+        print(f"[verify] GET {bar} -> {decode_resp(s)}")   # ('NULL', None) — discarded
+
+    print("\n=== WATCH Non-Existent Test 2: Missing key → no create → normal execute ===")
+    foo2 = f"{prefix}_foo2"
+    bar2 = f"{prefix}_bar2"
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    send(sock_a2, "WATCH", foo2)                  # +OK (missing)
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "SET", bar2, "500")             # +QUEUED
+    send(sock_a2, "EXEC")                         # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar2))
+        print(f"[verify] GET {bar2} -> {decode_resp(s)}")   # ('BULK', '500')
+
+    print("\n=== WATCH Non-Existent Test 3: Missing key → INCR creates → abort ===")
+    foo3 = f"{prefix}_foo3"
+    sock_a3 = socket.create_connection((host, port), timeout=5)
+    sock_b3 = socket.create_connection((host, port), timeout=5)
+    send(sock_a3, "WATCH", foo3)                  # +OK (missing)
+    send(sock_b3, "INCR", foo3)                   # :1 (create, version 1)
+    send(sock_a3, "MULTI")                        # +OK
+    send(sock_a3, "SET", bar3 := f"{prefix}_bar3", "500")  # +QUEUED
+    send(sock_a3, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    print("\n=== WATCH Non-Existent Test 4: Missing key → RPUSH creates → abort ===")
+    foo4 = f"{prefix}_foo4"
+    sock_a4 = socket.create_connection((host, port), timeout=5)
+    sock_b4 = socket.create_connection((host, port), timeout=5)
+    send(sock_a4, "WATCH", foo4)                  # +OK (missing)
+    send(sock_b4, "RPUSH", foo4, "a")             # :1 (create, version 1)
+    send(sock_a4, "MULTI")                        # +OK
+    send(sock_a4, "SET", bar4 := f"{prefix}_bar4", "500")  # +QUEUED
+    send(sock_a4, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    print("\n=== WATCH Non-Existent Test 5: Missing key → XADD creates → abort ===")
+    foo5 = f"{prefix}_foo5"
+    sock_a5 = socket.create_connection((host, port), timeout=5)
+    sock_b5 = socket.create_connection((host, port), timeout=5)
+    send(sock_a5, "WATCH", foo5)                  # +OK (missing)
+    send(sock_b5, "XADD", foo5, "0-1", "a", "b")  # "0-1" (create, version 1)
+    send(sock_a5, "MULTI")                        # +OK
+    send(sock_a5, "SET", bar5 := f"{prefix}_bar5", "500")  # +QUEUED
+    send(sock_a5, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    print("\n=== WATCH Non-Existent Test 6: Khud create kiya → abort ===")
+    foo6 = f"{prefix}_foo6"
+    sock_a6 = socket.create_connection((host, port), timeout=5)
+    send(sock_a6, "WATCH", foo6)                  # +OK (missing)
+    send(sock_a6, "SET", foo6, "999")             # +OK (khud create, version 1)
+    send(sock_a6, "MULTI")                        # +OK
+    send(sock_a6, "SET", bar6 := f"{prefix}_bar6", "500")  # +QUEUED
+    send(sock_a6, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    for s in [sock_a, sock_b, sock_a2, sock_a3, sock_b3, sock_a4, sock_b4, sock_a5, sock_b5, sock_a6]:
+        s.close()
+def run_unwatch_tests(host, port):
+    """UNWATCH — clear watched keys."""
+    prefix = f"uw_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+    baz = f"{prefix}_baz"
+
+    # Setup
+    send(sock_uw, "SET", foo, "100")
+    send(sock_uw, "SET", bar, "200")
+
+    print("\n=== UNWATCH Test 1: WATCH → UNWATCH → modify → EXEC normal ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "WATCH", foo, bar)               # +OK
+    send(sock_a, "UNWATCH")                       # +OK
+    send(sock_b, "SET", foo, "999")               # +OK — foo modify
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", baz, "500")               # +QUEUED
+    send(sock_a, "EXEC")                          # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", baz))
+        print(f"[verify] GET {baz} -> {decode_resp(s)}")   # ('BULK', '500')
+
+    print("\n=== UNWATCH Test 2: UNWATCH without WATCH → +OK ===")
+    send(sock_uw, "UNWATCH")                      # ('SIMPLE', 'OK')
+
+    print("\n=== UNWATCH Test 3: UNWATCH with args → error ===")
+    send(sock_uw, "UNWATCH", "foo")               # ('ERROR', "ERR wrong number of arguments for 'unwatch' command")
+
+    print("\n=== UNWATCH Test 4: UNWATCH inside MULTI → +OK (not queued) ===")
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    send(sock_a2, "WATCH", foo)                   # +OK
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "UNWATCH")                      # ('SIMPLE', 'OK') — not QUEUED
+    send(sock_a2, "SET", baz, "600")              # +QUEUED
+    send(sock_a2, "EXEC")                         # ('ARRAY', [('SIMPLE', 'OK')])
+
+    print("\n=== UNWATCH Test 5: WATCH → UNWATCH → WATCH → modify → abort ===")
+    foo5 = f"{prefix}_foo5"
+    send(sock_uw, "SET", foo5, "1")
+    sock_a5 = socket.create_connection((host, port), timeout=5)
+    sock_b5 = socket.create_connection((host, port), timeout=5)
+    send(sock_a5, "WATCH", foo5)                  # +OK
+    send(sock_a5, "UNWATCH")                      # +OK
+    send(sock_a5, "WATCH", foo5)                  # +OK (naya snapshot)
+    send(sock_b5, "SET", foo5, "999")             # +OK — modify
+    send(sock_a5, "MULTI")                        # +OK
+    send(sock_a5, "SET", f"{prefix}_x", "1")      # +QUEUED
+    send(sock_a5, "EXEC")                         # ('NULL_ARRAY', None) — abort
+
+    print("\n=== UNWATCH Test 6: Regression — normal WATCH/EXEC still work ===")
+    foo6 = f"{prefix}_foo6"
+    send(sock_uw, "SET", foo6, "1")
+    sock_a6 = socket.create_connection((host, port), timeout=5)
+    sock_b6 = socket.create_connection((host, port), timeout=5)
+    send(sock_a6, "WATCH", foo6)                  # +OK
+    send(sock_b6, "SET", foo6, "2")               # +OK — modify
+    send(sock_a6, "MULTI")                        # +OK
+    send(sock_a6, "SET", f"{prefix}_y", "1")      # +QUEUED
+    send(sock_a6, "EXEC")                         # ('NULL_ARRAY', None) — abort (normal behavior)
+
+    for s in [sock_a, sock_b, sock_a2, sock_a5, sock_b5, sock_a6, sock_b6]:
+        s.close()
+def run_exec_clears_watch_tests(host, port):
+    """EXEC clears watched keys (success aur abort dono pe)."""
+    prefix = f"ecw_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+
+    # Setup
+    send(sock_ecw, "SET", foo, "100")
+
+    print("\n=== EXEC Clears Watch Test 1: Abort → watch clear → next EXEC succeeds ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "WATCH", foo)                    # +OK
+    send(sock_b, "SET", foo, "100")               # +OK — modify (100→100 bhi bump karta hai)
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", bar, "200")               # +QUEUED
+    send(sock_a, "EXEC")                          # ('NULL_ARRAY', None) — abort
+
+    # Naya transaction — koi WATCH nahi
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", bar, "200")               # +QUEUED
+    send(sock_a, "EXEC")                          # ('ARRAY', [('SIMPLE', 'OK')]) — succeeds
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar))
+        print(f"[verify] GET {bar} -> {decode_resp(s)}")   # ('BULK', '200')
+
+    print("\n=== EXEC Clears Watch Test 2: Success → watch clear → next EXEC succeeds ===")
+    foo2 = f"{prefix}_foo2"
+    bar2 = f"{prefix}_bar2"
+    send(sock_ecw, "SET", foo2, "100")
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    sock_b2 = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a2, "WATCH", foo2)                  # +OK
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "SET", bar2, "200")             # +QUEUED
+    send(sock_a2, "EXEC")                         # ('ARRAY', [('SIMPLE', 'OK')]) — success, watch clear
+
+    # B modifies foo2 — A ka watch clear tha
+    send(sock_b2, "SET", foo2, "999")             # +OK
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "SET", f"{prefix}_x", "1")      # +QUEUED
+    send(sock_a2, "EXEC")                         # ('ARRAY', [('SIMPLE', 'OK')]) — succeeds
+
+    print("\n=== EXEC Clears Watch Test 3: Abort → re-WATCH → modify → abort ===")
+    foo3 = f"{prefix}_foo3"
+    send(sock_ecw, "SET", foo3, "1")
+    sock_a3 = socket.create_connection((host, port), timeout=5)
+    sock_b3 = socket.create_connection((host, port), timeout=5)
+    send(sock_a3, "WATCH", foo3)                  # +OK
+    send(sock_b3, "SET", foo3, "2")               # +OK — modify
+    send(sock_a3, "MULTI")                        # +OK
+    send(sock_a3, "SET", f"{prefix}_y", "1")      # +QUEUED
+    send(sock_a3, "EXEC")                         # ('NULL_ARRAY', None) — abort, watch clear
+    # Re-watch
+    send(sock_a3, "WATCH", foo3)                  # +OK (naya snapshot)
+    send(sock_b3, "SET", foo3, "3")               # +OK — modify
+    send(sock_a3, "MULTI")                        # +OK
+    send(sock_a3, "SET", f"{prefix}_z", "1")      # +QUEUED
+    send(sock_a3, "EXEC")                         # ('NULL_ARRAY', None) — abort (naya watch active)
+
+    print("\n=== EXEC Clears Watch Test 4: Regression — WATCH still works ===")
+    foo4 = f"{prefix}_foo4"
+    send(sock_ecw, "SET", foo4, "1")
+    sock_a4 = socket.create_connection((host, port), timeout=5)
+    sock_b4 = socket.create_
+def run_discard_watch_tests(host, port):
+    """DISCARD clears watched keys."""
+    prefix = f"dw_{time.time_ns()}"
+    foo = f"{prefix}_foo"
+    bar = f"{prefix}_bar"
+
+    print("\n=== DISCARD+WATCH Test 1: WATCH → modify → MULTI → DISCARD → EXEC normal ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "WATCH", foo)                    # +OK (missing)
+    send(sock_b, "SET", foo, "999")               # +OK (modify)
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", bar, "200")               # +QUEUED
+    send(sock_a, "DISCARD")                       # +OK (watch clear)
+    send(sock_a, "MULTI")                         # +OK
+    send(sock_a, "SET", bar, "200")               # +QUEUED
+    send(sock_a, "EXEC")                          # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall(encode_resp("GET", bar))
+        print(f"[verify] GET {bar} -> {decode_resp(s)}")   # ('BULK', '200')
+
+    print("\n=== DISCARD+WATCH Test 2: EXEC abort clears watch ===")
+    foo2 = f"{prefix}_foo2"
+    bar2 = f"{prefix}_bar2"
+    sock_a2 = socket.create_connection((host, port), timeout=5)
+    sock_b2 = socket.create_connection((host, port), timeout=5)
+    send(sock_a2, "WATCH", foo2)                  # +OK (missing)
+    send(sock_b2, "SET", foo2, "100")             # +OK (modify)
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "SET", bar2, "200")             # +QUEUED
+    send(sock_a2, "EXEC")                         # ('NULL_ARRAY', None) — abort
+    send(sock_a2, "MULTI")                        # +OK
+    send(sock_a2, "SET", bar2, "200")             # +QUEUED
+    send(sock_a2, "EXEC")                         # ('ARRAY', [('SIMPLE', 'OK')]) — no abort
+
+    print("\n=== DISCARD+WATCH Test 3: DISCARD without MULTI pe watch clear nahi ===")
+    foo3 = f"{prefix}_foo3"
+    sock_a3 = socket.create_connection((host, port), timeout=5)
+    sock_b3 = socket.create_connection((host, port), timeout=5)
+    send(sock_a3, "WATCH", foo3)                  # +OK (missing)
+    send(sock_a3, "DISCARD")                      # ('ERROR', 'ERR DISCARD without MULTI')
+    send(sock_b3, "SET", foo3, "999")             # +OK (modify)
+    send(sock_a3, "MULTI")                        # +OK
+    send(sock_a3, "SET", f"{prefix}_x", "1")      # +QUEUED
+    send(sock_a3, "EXEC")                         # ('NULL_ARRAY', None) — abort (watch still active)
+
+    print("\n=== DISCARD+WATCH Test 4: DISCARD keeps isMulti false, queue clear ===")
+    sock_a4 = socket.create_connection((host, port), timeout=5)
+    send(sock_a4, "MULTI")                        # +OK
+    send(sock_a4, "SET", f"{prefix}_y", "1")      # +QUEUED
+    send(sock_a4, "SET", f"{prefix}_z", "2")      # +QUEUED
+    send(sock_a4, "DISCARD")                      # +OK
+    send(sock_a4, "EXEC")                         # ('ERROR', 'ERR EXEC without MULTI')
+
+    for s in [sock_a, sock_b, sock_a2, sock_b2, sock_a3, sock_b3, sock_a4]:
+        s.close()
 if __name__ == "__main__":
     main()
