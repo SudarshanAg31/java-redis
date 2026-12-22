@@ -728,7 +728,29 @@ def run_rdb_stage1_tests(host, port):
         send(sock, "PING")                           # ('SIMPLE', 'PONG')
         send(sock, "SET", key, "value")              # ('SIMPLE', 'OK')
         send(sock, "GET", key)                       # ('BULK', 'value')
+def run_rdb_stage2_tests(host, port):
+    """RDB stage 2 — single key read + KEYS '*'."""
+    prefix = f"rdb2_{time.time_ns()}"
 
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== RDB Stage2 Test 1: KEYS '*' returns loaded key ===")
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo')])
+
+        print("\n=== RDB Stage2 Test 2: GET loaded key ===")
+        send(sock, "GET", "foo")             # ('BULK', 'bar')
+
+        print("\n=== RDB Stage2 Test 3: KEYS '*' no match ===")
+        send(sock, "KEYS", "nonexistent*")   # ('ARRAY', [])
+
+        print("\n=== RDB Stage2 Test 4: KEYS wrong args ===")
+        send(sock, "KEYS")                   # ('ERROR', "ERR wrong number of arguments for 'keys' command")
+        send(sock, "KEYS", "*", "extra")     # ('ERROR', "ERR wrong number of arguments for 'keys' command")
+
+        print("\n=== RDB Stage2 Test 5: Regression — SET/GET still work ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "value")      # ('SIMPLE', 'OK')
+        send(sock, "GET", key)               # ('BULK', 'value')
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo'), ('BULK', key)])  # order may vary
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -755,6 +777,14 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 1")
+        
+    # loop ke BAHAR, sirf ek baar
+    print("\n########## RDB STAGE 2 ##########")
+    try:
+        run_rdb_stage2_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 2")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
