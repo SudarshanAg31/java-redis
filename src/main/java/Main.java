@@ -11,6 +11,7 @@ import java.util.Map;
 
 import command.blpopCommand;
 import command.command;
+import command.configCommand;
 import command.echoCommand;//server banane ke liye.
 import command.getCommand;
 import command.incrCommand;
@@ -30,6 +31,14 @@ import store.store;
 
 public class Main {
   public static void main(String[] args){
+    // ===== Parse --dir / --dbfilename flags =====
+    for (int i = 0; i < args.length; i++) {
+        if (args[i].equals("--dir") && i + 1 < args.length) {
+            store.configDir = args[++i];
+        } else if (args[i].equals("--dbfilename") && i + 1 < args.length) {
+            store.configDbfilename = args[++i];
+        }
+    }
     System.out.println("Logs from your program will appear here!");
        try( ServerSocket serverSocket = new ServerSocket(6379) ){
          serverSocket.setReuseAddress(true);
@@ -194,7 +203,7 @@ public class Main {
     }
   }
 
-  private static byte[] executeCommand(String commandName, List<String> commandArgs) {
+  public static byte[] executeCommand(String commandName, List<String> commandArgs) {
     command command;
     if (commandName.equalsIgnoreCase("PING")) {
         command = new pingCommand();
@@ -240,6 +249,9 @@ public class Main {
     }
     else if (commandName.equalsIgnoreCase("INCR")) {
         command = new incrCommand();
+    }
+    else if (commandName.equalsIgnoreCase("CONFIG")) {     // ← ADD
+        command = new configCommand();
     }
     else {
         return "-ERR unknown command\r\n".getBytes();
