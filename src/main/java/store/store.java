@@ -167,12 +167,17 @@ public class store {
     }
     // store.java — BLPOP support
     //ConcurrentHashMap: is thread safe 
-    private static final ConcurrentHashMap<String ,Stream>streams=new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, ListLock> blpopLocks = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Entry> data = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String ,Stream>streams=new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String, ListLock> blpopLocks = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String, Entry> data = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
-    private static ListLock getBlpopLock(String key) {
+    
+        // ===== RDB config (global, static) =====
+    public static String configDir = ".";               // default
+    public static String configDbfilename = "dump.rdb"; // default
+    
+    public static ListLock getBlpopLock(String key) {
         return blpopLocks.computeIfAbsent(key, k -> new ListLock());
     }
     //normal input with no expiry
