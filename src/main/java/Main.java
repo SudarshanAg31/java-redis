@@ -15,6 +15,7 @@ import command.configCommand;
 import command.echoCommand;//server banane ke liye.
 import command.getCommand;
 import command.incrCommand;
+import command.keysCommand;
 import command.llenCommand;
 import command.lpopCommand;
 import command.lpushCommand;
@@ -28,6 +29,7 @@ import command.xrangeCommand;
 import command.xreadCommand;
 import protocol.respParser;
 import store.store;
+import store.rdbLoader;
 
 public class Main {
   public static void main(String[] args){
@@ -39,6 +41,7 @@ public class Main {
             store.configDbfilename = args[++i];
         }
     }
+    rdbLoader.loadRdb(store.configDir, store.configDbfilename);
     System.out.println("Logs from your program will appear here!");
        try( ServerSocket serverSocket = new ServerSocket(6379) ){
          serverSocket.setReuseAddress(true);
@@ -252,6 +255,9 @@ public class Main {
     }
     else if (commandName.equalsIgnoreCase("CONFIG")) {     // ← ADD
         command = new configCommand();
+    }
+    else if (commandName.equalsIgnoreCase("KEYS")) {
+    command = new keysCommand();
     }
     else {
         return "-ERR unknown command\r\n".getBytes();
