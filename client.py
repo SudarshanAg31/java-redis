@@ -774,6 +774,38 @@ def run_rdb_stage3_tests(host, port):
         send(sock, "PING")                   # ('SIMPLE', 'PONG')
         send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
         send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
+def run_rdb_stage4_tests(host, port):
+    """RDB stage 4 — multiple keys read + KEYS '*'."""
+    prefix = f"rdb4_{time.time_ns()}"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== RDB Stage4 Test 1: KEYS '*' returns multiple keys ===")
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo'), ('BULK', 'baz')])  # order may vary
+
+        print("\n=== RDB Stage4 Test 2: GET each loaded key ===")
+        send(sock, "GET", "foo")             # ('BULK', 'bar')
+        send(sock, "GET", "baz")             # ('BULK', 'qux')
+
+        print("\n=== RDB Stage4 Test 3: GET missing key → null bulk ===")
+        send(sock, "GET", "nonexistent")     # ('NULL', None)
+
+        print("\n=== RDB Stage4 Test 4: KEYS '*' after adding new key ===")
+        key = f"{prefix}_new"
+        send(sock, "SET", key, "val")        # ('SIMPLE', 'OK')
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo'), ('BULK', 'baz'), ('BULK', key)])
+
+        print("\n=== RDB Stage4 Test 5: KEYS pattern match ===")
+        send(sock, "KEYS", "foo*")           # ('ARRAY', [('BULK', 'foo')])
+        send(sock, "KEYS", "nonexistent*")   # ('ARRAY', [])
+
+        print("\n=== RDB Stage4 Test 6: KEYS wrong args ===")
+        send(sock, "KEYS")                   # ('ERROR', "ERR wrong number of arguments for 'keys' command")
+        send(sock, "KEYS", "*", "extra")     # ('ERROR', "ERR wrong number of arguments for 'keys' command")
+
+        print("\n=== RDB Stage4 Test 7: Regression — PING/SET/GET ===")
+        send(sock, "PING")                   # ('SIMPLE', 'PONG')
+        send(sock, "SET", f"{prefix}_k", "v")  # ('SIMPLE', 'OK')
+        send(sock, "GET", f"{prefix}_k")     # ('BULK', 'v')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -806,15 +838,21 @@ def main():
     try:
         run_rdb_stage2_tests(host, port)
     except (OSError, ValueError) as exc:
-        print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
+        print(f"!!! RDB STAGE 2 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 2")
     
     print("\n########## RDB STAGE 3 ##########")
     try:
         run_rdb_stage3_tests(host, port)
     except (OSError, ValueError) as exc:
-        print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
-        failed.append("RDB STAGE 2")
+        print(f"!!! RDB STAGE 3 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 3")
+    print("\n########## RDB STAGE 4 ##########")
+    try:
+        run_rdb_stage4_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! RDB STAGE 4 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 4")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
