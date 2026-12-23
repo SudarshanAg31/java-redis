@@ -830,6 +830,33 @@ def run_rdb_stage5_tests(host, port):
         send(sock, "PING")                   # ('SIMPLE', 'PONG')
         send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
         send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
+def run_rdb_stage6_tests(host, port):
+    """RDB stage 6 — expiry read (expired → null bulk, valid → value)."""
+    prefix = f"rdb6_{time.time_ns()}"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== RDB Stage6 Test 1: Valid key (no expiry) ===")
+        send(sock, "GET", "foo")             # ('BULK', 'bar')
+
+        print("\n=== RDB Stage6 Test 2: Expired key → null bulk ===")
+        send(sock, "GET", "baz")             # ('NULL', None)
+
+        print("\n=== RDB Stage6 Test 3: Future expiry key → value ===")
+        send(sock, "GET", "quux")            # ('BULK', 'corge')
+
+        print("\n=== RDB Stage6 Test 4: Missing key → null bulk ===")
+        send(sock, "GET", "nonexistent")     # ('NULL', None)
+
+        print("\n=== RDB Stage6 Test 5: KEYS '*' includes expired keys ===")
+        # Note: Redis KEYS mein expired keys bhi dikh sakti hain (passive expiry)
+        send(sock, "KEYS", "*")              # ('ARRAY', [...])  # order may vary
+
+        print("\n=== RDB Stage6 Test 6: Regression — SET/GET/INCR ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "val")        # ('SIMPLE', 'OK')
+        send(sock, "GET", key)               # ('BULK', 'val')
+        send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
+        send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -884,6 +911,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! RDB STAGE 5 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 5")
+        
+    print("\n########## RDB STAGE 6 ##########")
+    try:
+        run_rdb_stage6_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! RDB STAGE 6 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 6")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
