@@ -751,6 +751,29 @@ def run_rdb_stage2_tests(host, port):
         send(sock, "SET", key, "value")      # ('SIMPLE', 'OK')
         send(sock, "GET", key)               # ('BULK', 'value')
         send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo'), ('BULK', key)])  # order may vary
+def run_rdb_stage3_tests(host, port):
+    """RDB stage 3 — value read (length-prefixed strings) + GET."""
+    prefix = f"rdb3_{time.time_ns()}"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== RDB Stage3 Test 1: GET loaded key returns value ===")
+        send(sock, "GET", "foo")             # ('BULK', 'bar')
+
+        print("\n=== RDB Stage3 Test 2: GET missing key → null bulk ===")
+        send(sock, "GET", "nonexistent_key") # ('NULL', None)
+
+        print("\n=== RDB Stage3 Test 3: KEYS '*' still works ===")
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo')])
+
+        print("\n=== RDB Stage3 Test 4: GET after SET (override) ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "newvalue")   # ('SIMPLE', 'OK')
+        send(sock, "GET", key)               # ('BULK', 'newvalue')
+
+        print("\n=== RDB Stage3 Test 5: Regression — PING/INCR ===")
+        send(sock, "PING")                   # ('SIMPLE', 'PONG')
+        send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
+        send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -782,6 +805,13 @@ def main():
     print("\n########## RDB STAGE 2 ##########")
     try:
         run_rdb_stage2_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 2")
+    
+    print("\n########## RDB STAGE 3 ##########")
+    try:
+        run_rdb_stage3_tests(host, port)
     except (OSError, ValueError) as exc:
         print(f"!!! RDB STAGE 1 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 2")
