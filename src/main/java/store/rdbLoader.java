@@ -25,6 +25,7 @@ public class rdbLoader {
         byte[] header = new byte[9];
         if (in.read(header) != 9) return;
         
+        Long pendingExpiry = null;     
         // 2. Parse databases
         while (true) {
             int opcode = in.read();
@@ -35,12 +36,25 @@ public class rdbLoader {
                 readLength(in);    // db number — skip
                 continue;
             }
-            
+            if (opcode == 0xFC) {               // EXPIRETIME_MS (8 bytes, little-endian)
+            pendingExpiry = readLongLittleEndian(in);
+            continue;                       // next iteration TYPE read karega
+            }
+            if (opcode == 0xFD) {               // EXPIRETIME (4 bytes, little-endian, seconds)
+            long sec = readIntLittleEndian(in);
+            pendingExpiry = sec * 1000L;    // seconds → ms
+            continue;
+            }
             // Key-value pair: opcode is TYPE
             if (opcode == 0x00) {  // string type
                 String key = readString(in);
                 String value = readString(in);
-                store.set(key, value);  // Store mein daalo
+                if (pendingExpiry != null) {
+                store.setWithExpiryMs(key, value, pendingExpiry - System.currentTimeMillis());
+                pendingExpiry = null;
+                } else {
+                    store.set(key, value);
+                }
             }
             // Aage ke stages mein aur types (list, set, etc.)
         }
@@ -72,5 +86,28 @@ public class rdbLoader {
             // Stage 2 mein shayad nahi aaye, par handle karna padega
             throw new IOException("Special encoding not yet supported");
         }
+    }
+    // 8 bytes little-endian long
+    private static long readLongLittleEndian(InputStream in) throws IOException {
+        byte[] buf = new byte[8];
+        int read = in.read(buf);
+        if (read != 8) throw new IOException("Short read");
+        long result = 0;
+        for (int i = 7; i >= 0; i--) {
+            result = (result << 8) | (buf[i] & 0xFF);
+        }
+        return result;
+    }
+
+    // 4 bytes little-endian int
+    private static long readIntLittleEndian(InputStream in) throws IOException {
+        byte[] buf = new byte[4];
+        int read = in.read(buf);
+        if (read != 4) throw new IOException("Short read");
+        long result = 0;
+        for (int i = 3; i >= 0; i--) {
+            result = (result << 8) | (buf[i] & 0xFF);
+        }
+        return result;
     }
 }
