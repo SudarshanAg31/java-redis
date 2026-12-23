@@ -806,6 +806,30 @@ def run_rdb_stage4_tests(host, port):
         send(sock, "PING")                   # ('SIMPLE', 'PONG')
         send(sock, "SET", f"{prefix}_k", "v")  # ('SIMPLE', 'OK')
         send(sock, "GET", f"{prefix}_k")     # ('BULK', 'v')
+def run_rdb_stage5_tests(host, port):
+    """RDB stage 5 — multiple string values read + GET."""
+    prefix = f"rdb5_{time.time_ns()}"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== RDB Stage5 Test 1: GET each loaded key returns value ===")
+        send(sock, "GET", "foo")             # ('BULK', 'bar')
+        send(sock, "GET", "baz")             # ('BULK', 'qux')
+
+        print("\n=== RDB Stage5 Test 2: GET missing key → null bulk ===")
+        send(sock, "GET", "nonexistent")     # ('NULL', None)
+
+        print("\n=== RDB Stage5 Test 3: KEYS '*' still works ===")
+        send(sock, "KEYS", "*")              # ('ARRAY', [('BULK', 'foo'), ('BULK', 'baz')])  # order may vary
+
+        print("\n=== RDB Stage5 Test 4: GET after SET (override) ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "newval")     # ('SIMPLE', 'OK')
+        send(sock, "GET", key)               # ('BULK', 'newval')
+
+        print("\n=== RDB Stage5 Test 5: Regression — PING/INCR/GET ===")
+        send(sock, "PING")                   # ('SIMPLE', 'PONG')
+        send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
+        send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -853,6 +877,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! RDB STAGE 4 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 4")
+        
+    print("\n########## RDB STAGE 5 ##########")
+    try:
+        run_rdb_stage5_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! RDB STAGE 5 ruk gaya: {exc!r}")
+        failed.append("RDB STAGE 5")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
