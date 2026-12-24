@@ -4,6 +4,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,6 +54,19 @@ public class Main {
           store.configAppendfsync = args[++i];
       }
     }
+    // ===== AOF directory create (NEW) =====
+    if (store.configAppendonly.equalsIgnoreCase("yes")) {
+        try {
+            Path aofDir = Paths.get(
+                store.configDir, store.configAppenddirname
+            );
+            Files.createDirectories(aofDir);
+        } 
+        catch (IOException e) {
+            System.out.println("AOF dir create error: " + e.getMessage());
+        }
+    }
+    
     rdbLoader.loadRdb(store.configDir, store.configDbfilename);
     System.out.println("Logs from your program will appear here!");
        try( ServerSocket serverSocket = new ServerSocket(6379) ){
