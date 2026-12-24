@@ -26,6 +26,19 @@ public class configCommand implements command{
             case "dbfilename":
                 value=store.configDbfilename;
                 break;
+            // ===== AOF defaults (NEW) =====
+            case "appendonly":
+                value = store.configAppendonly;
+                break;
+            case "appenddirname":
+                value = store.configAppenddirname;
+                break;
+            case "appendfilename":
+                value = store.configAppendfilename;
+                break;
+            case "appendfsync":
+                value = store.configAppendfsync;
+                break;
             default:
                 return resp.encode(new ArrayList<>());
         }
