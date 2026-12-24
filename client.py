@@ -926,6 +926,41 @@ def run_aof_stage2_tests(host, port):
         send(sock, "PING")                             # ('SIMPLE', 'PONG')
         send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
         send(sock, "GET", key)                         # ('BULK', 'v')
+def run_aof_stage3_tests(host, port):
+    """AOF stage 3 — append-only directory created at startup."""
+    prefix = f"aof3_{time.time_ns()}"
+
+    # Note: directory existence server ke --dir path pe depend karti hai.
+    # Python test se server ke filesystem ko access karna hoga (same machine).
+    import os
+
+    # Server ke --dir flag se path — test environment se pata hona chahiye
+    # Yahan assume: --dir /tmp/redis-data --appendonly yes --appenddirname appendonlydir
+    server_dir = os.path.join(
+    os.environ["LOCALAPPDATA"],
+    "Temp",
+    "redis-data"
+    )
+    expected_aof_dir = os.path.join(server_dir, "appendonlydir")
+
+    print("\n=== AOF Stage3 Test 1: Append-only directory exists ===")
+    print(f"Checking: {expected_aof_dir}")
+    print(f"Exists: {os.path.isdir(expected_aof_dir)}")   # True
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage3 Test 2: Server responsive after dir create ===")
+        send(sock, "PING")                             # ('SIMPLE', 'PONG')
+
+        print("\n=== AOF Stage3 Test 3: CONFIG GET appendonly ===")
+        send(sock, "CONFIG", "GET", "appendonly")      # ('ARRAY', [('BULK', 'appendonly'), ('BULK', 'yes')])
+
+        print("\n=== AOF Stage3 Test 4: CONFIG GET appenddirname ===")
+        send(sock, "CONFIG", "GET", "appenddirname")   # ('ARRAY', [('BULK', 'appenddirname'), ('BULK', 'appendonlydir')])
+
+        print("\n=== AOF Stage3 Test 5: Regression — SET/GET ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
+        send(sock, "GET", key)                         # ('BULK', 'v')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1001,6 +1036,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 2 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 2")
+        
+    print("\n########## AOF STAGE 3 ##########")
+    try:
+        run_aof_stage3_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 3 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 3")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
