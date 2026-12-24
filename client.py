@@ -857,6 +857,41 @@ def run_rdb_stage6_tests(host, port):
         send(sock, "GET", key)               # ('BULK', 'val')
         send(sock, "INCR", f"{prefix}_cnt")  # ('INTEGER', 1)
         send(sock, "GET", f"{prefix}_cnt")   # ('BULK', '1')
+def run_aof_stage1_tests(host, port):
+    """AOF stage 1 — default config values via CONFIG GET."""
+    prefix = f"aof1_{time.time_ns()}"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage1 Test 1: CONFIG GET appendonly ===")
+        send(sock, "CONFIG", "GET", "appendonly")      # ('ARRAY', [('BULK', 'appendonly'), ('BULK', 'no')])
+
+        print("\n=== AOF Stage1 Test 2: CONFIG GET appenddirname ===")
+        send(sock, "CONFIG", "GET", "appenddirname")   # ('ARRAY', [('BULK', 'appenddirname'), ('BULK', 'appendonlydir')])
+
+        print("\n=== AOF Stage1 Test 3: CONFIG GET appendfilename ===")
+        send(sock, "CONFIG", "GET", "appendfilename")  # ('ARRAY', [('BULK', 'appendfilename'), ('BULK', 'appendonly.aof')])
+
+        print("\n=== AOF Stage1 Test 4: CONFIG GET appendfsync ===")
+        send(sock, "CONFIG", "GET", "appendfsync")     # ('ARRAY', [('BULK', 'appendfsync'), ('BULK', 'everysec')])
+
+        print("\n=== AOF Stage1 Test 5: CONFIG GET dir (non-empty) ===")
+        resp = send(sock, "CONFIG", "GET", "dir")      # ('ARRAY', [('BULK', 'dir'), ('BULK', '<cwd>')])
+        # Note: value depends on server's --dir flag or user.dir
+
+        print("\n=== AOF Stage1 Test 6: Unknown param → empty array ===")
+        send(sock, "CONFIG", "GET", "nonexistent_aof_param")  # ('ARRAY', [])
+
+        print("\n=== AOF Stage1 Test 7: Case-insensitive param ===")
+        send(sock, "CONFIG", "GET", "APPENDONLY")      # ('ARRAY', [('BULK', 'appendonly'), ('BULK', 'no')])
+
+        print("\n=== AOF Stage1 Test 8: Regression — RDB config still works ===")
+        send(sock, "CONFIG", "GET", "dbfilename")      # ('ARRAY', [('BULK', 'dbfilename'), ('BULK', 'dump.rdb')])
+
+        print("\n=== AOF Stage1 Test 9: Regression — PING/SET/GET ===")
+        key = f"{prefix}_k"
+        send(sock, "PING")                             # ('SIMPLE', 'PONG')
+        send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
+        send(sock, "GET", key)                         # ('BULK', 'v')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -918,6 +953,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! RDB STAGE 6 ruk gaya: {exc!r}")
         failed.append("RDB STAGE 6")
+        
+    print("\n########## AOF STAGE 1 ##########")
+    try:
+        run_aof_stage1_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 1 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 1")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
