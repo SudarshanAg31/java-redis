@@ -174,8 +174,13 @@ public class store {
     public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
     
         // ===== RDB config (global, static) =====
-    public static String configDir = ".";               // default
+    public static String configDir =System.getProperty("user.dir");               // default
     public static String configDbfilename = "dump.rdb"; // default
+    
+    public static String configAppendonly = "no";
+    public static String configAppenddirname = "appendonlydir";
+    public static String configAppendfilename = "appendonly.aof";
+    public static String configAppendfsync = "everysec";
     
     public static ListLock getBlpopLock(String key) {
         return blpopLocks.computeIfAbsent(key, k -> new ListLock());
