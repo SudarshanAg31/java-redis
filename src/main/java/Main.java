@@ -28,18 +28,28 @@ import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
 import protocol.respParser;
-import store.store;
 import store.rdbLoader;
+import store.store;
 
 public class Main {
   public static void main(String[] args){
     // ===== Parse --dir / --dbfilename flags =====
     for (int i = 0; i < args.length; i++) {
-        if (args[i].equals("--dir") && i + 1 < args.length) {
-            store.configDir = args[++i];
-        } else if (args[i].equals("--dbfilename") && i + 1 < args.length) {
-            store.configDbfilename = args[++i];
-        }
+      if (args[i].equals("--dir") && i + 1 < args.length) {
+          store.configDir = args[++i];
+      } else if (args[i].equals("--dbfilename") && i + 1 < args.length) {
+          store.configDbfilename = args[++i];
+      }
+      // ===== AOF flags (NEW) =====
+      else if (args[i].equals("--appendonly") && i + 1 < args.length) {
+          store.configAppendonly = args[++i];
+      } else if (args[i].equals("--appenddirname") && i + 1 < args.length) {
+          store.configAppenddirname = args[++i];
+      } else if (args[i].equals("--appendfilename") && i + 1 < args.length) {
+          store.configAppendfilename = args[++i];
+      } else if (args[i].equals("--appendfsync") && i + 1 < args.length) {
+          store.configAppendfsync = args[++i];
+      }
     }
     rdbLoader.loadRdb(store.configDir, store.configDbfilename);
     System.out.println("Logs from your program will appear here!");
