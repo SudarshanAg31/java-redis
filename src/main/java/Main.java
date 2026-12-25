@@ -66,6 +66,12 @@ public class Main {
           if (!Files.exists(aofFile)) {
             Files.createFile(aofFile);
           }
+        // Stage 5 — manifest file (NEW)
+        Path manifestFile = aofDir.resolve(store.configAppendfilename + ".manifest");
+        String manifestLine = "file " + store.configAppendfilename + ".1.incr.aof seq 1 type i\n";
+        if(!Files.exists(manifestFile)){
+        Files.writeString(manifestFile, manifestLine);
+        }
         } 
         catch (IOException e) {
           System.out.println("AOF dir create error: " + e.getMessage());
