@@ -57,13 +57,18 @@ public class Main {
     // ===== AOF directory create (NEW) =====
     if (store.configAppendonly.equalsIgnoreCase("yes")) {
         try {
-            Path aofDir = Paths.get(
-                store.configDir, store.configAppenddirname
-            );
-            Files.createDirectories(aofDir);
+          Path aofDir = Paths.get(
+            store.configDir, store.configAppenddirname
+          );
+          Files.createDirectories(aofDir);
+        // ===== NEW: empty AOF file create =====
+          Path aofFile = aofDir.resolve(store.configAppendfilename + ".1.incr.aof");
+          if (!Files.exists(aofFile)) {
+            Files.createFile(aofFile);
+          }
         } 
         catch (IOException e) {
-            System.out.println("AOF dir create error: " + e.getMessage());
+          System.out.println("AOF dir create error: " + e.getMessage());
         }
     }
     
