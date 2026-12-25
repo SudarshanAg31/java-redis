@@ -930,17 +930,10 @@ def run_aof_stage3_tests(host, port):
     """AOF stage 3 — append-only directory created at startup."""
     prefix = f"aof3_{time.time_ns()}"
 
-    # Note: directory existence server ke --dir path pe depend karti hai.
-    # Python test se server ke filesystem ko access karna hoga (same machine).
     import os
 
-    # Server ke --dir flag se path — test environment se pata hona chahiye
-    # Yahan assume: --dir /tmp/redis-data --appendonly yes --appenddirname appendonlydir
-    server_dir = os.path.join(
-    os.environ["LOCALAPPDATA"],
-    "Temp",
-    "redis-data"
-    )
+    # Server --dir . → current working directory
+    server_dir = os.getcwd()
     expected_aof_dir = os.path.join(server_dir, "appendonlydir")
 
     print("\n=== AOF Stage3 Test 1: Append-only directory exists ===")
@@ -958,6 +951,40 @@ def run_aof_stage3_tests(host, port):
         send(sock, "CONFIG", "GET", "appenddirname")   # ('ARRAY', [('BULK', 'appenddirname'), ('BULK', 'appendonlydir')])
 
         print("\n=== AOF Stage3 Test 5: Regression — SET/GET ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
+        send(sock, "GET", key)                         # ('BULK', 'v')
+
+
+def run_aof_stage4_tests(host, port):
+    """AOF stage 4 — append-only file created at startup."""
+    prefix = f"aof4_{time.time_ns()}"
+
+    import os
+
+    # Server --dir . → current working directory
+    server_dir = os.getcwd()
+    expected_aof_dir = os.path.join(server_dir, "appendonlydir")
+    expected_aof_file = os.path.join(expected_aof_dir, "appendonly.aof.1.incr.aof")
+
+    print("\n=== AOF Stage4 Test 1: Append-only directory exists ===")
+    print(f"Dir: {expected_aof_dir}  Exists: {os.path.isdir(expected_aof_dir)}")   # True
+
+    print("\n=== AOF Stage4 Test 2: Append-only file exists ===")
+    print(f"File: {expected_aof_file}  Exists: {os.path.isfile(expected_aof_file)}")  # True
+
+    print("\n=== AOF Stage4 Test 3: File is empty ===")
+    if os.path.isfile(expected_aof_file):
+        print(f"File size: {os.path.getsize(expected_aof_file)} bytes")   # 0
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage4 Test 4: Server responsive ===")
+        send(sock, "PING")                             # ('SIMPLE', 'PONG')
+
+        print("\n=== AOF Stage4 Test 5: CONFIG GET appendfilename ===")
+        send(sock, "CONFIG", "GET", "appendfilename")  # ('ARRAY', [('BULK', 'appendfilename'), ('BULK', 'appendonly.aof')])
+
+        print("\n=== AOF Stage4 Test 6: Regression — SET/GET ===")
         key = f"{prefix}_k"
         send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
         send(sock, "GET", key)                         # ('BULK', 'v')
@@ -1043,8 +1070,17 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 3 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 3")
+        
+    print("\n########## AOF STAGE 4 ##########")
+    try:
+        run_aof_stage4_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 4 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 4")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
 if __name__ == "__main__":
     main()
+    
+# your_program.sh --dir . --appendonly yes --appenddirname appendonlydir --appendfilename appendonly.aof --appendfsync everysec
