@@ -988,6 +988,46 @@ def run_aof_stage4_tests(host, port):
         key = f"{prefix}_k"
         send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
         send(sock, "GET", key)                         # ('BULK', 'v')
+def run_aof_stage5_tests(host, port):
+    """AOF stage 5 — manifest file created at startup."""
+    prefix = f"aof5_{time.time_ns()}"
+
+    import os
+
+    # Server --dir . → current working directory
+    server_dir = os.getcwd()
+    expected_aof_dir = os.path.join(server_dir, "appendonlydir")
+    expected_aof_file = os.path.join(expected_aof_dir, "appendonly.aof.1.incr.aof")
+    expected_manifest = os.path.join(expected_aof_dir, "appendonly.aof.manifest")
+
+    print("\n=== AOF Stage5 Test 1: Directory exists ===")
+    print(f"Dir: {expected_aof_dir}  Exists: {os.path.isdir(expected_aof_dir)}")   # True
+
+    print("\n=== AOF Stage5 Test 2: AOF file exists ===")
+    print(f"File: {expected_aof_file}  Exists: {os.path.isfile(expected_aof_file)}")  # True
+
+    print("\n=== AOF Stage5 Test 3: Manifest file exists ===")
+    print(f"Manifest: {expected_manifest}  Exists: {os.path.isfile(expected_manifest)}")  # True
+
+    print("\n=== AOF Stage5 Test 4: Manifest content ===")
+    if os.path.isfile(expected_manifest):
+        with open(expected_manifest, "r") as f:
+            content = f.read()
+        print(f"Content: {content!r}")   # 'file appendonly.aof.1.incr.aof seq 1 type i\n'
+        expected = "file appendonly.aof.1.incr.aof seq 1 type i\n"
+        print(f"Matches: {content == expected}")   # True
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage5 Test 5: Server responsive ===")
+        send(sock, "PING")                             # ('SIMPLE', 'PONG')
+
+        print("\n=== AOF Stage5 Test 6: CONFIG GET appendfilename ===")
+        send(sock, "CONFIG", "GET", "appendfilename")  # ('ARRAY', [('BULK', 'appendfilename'), ('BULK', 'appendonly.aof')])
+
+        print("\n=== AOF Stage5 Test 7: Regression — SET/GET ===")
+        key = f"{prefix}_k"
+        send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
+        send(sock, "GET", key)                         # ('BULK', 'v')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1077,6 +1117,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 4 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 4")
+        
+    print("\n########## AOF STAGE 5 ##########")
+    try:
+        run_aof_stage5_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 5 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 5")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
