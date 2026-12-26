@@ -1028,6 +1028,124 @@ def run_aof_stage5_tests(host, port):
         key = f"{prefix}_k"
         send(sock, "SET", key, "v")                    # ('SIMPLE', 'OK')
         send(sock, "GET", key)                         # ('BULK', 'v')
+def run_aof_stage6_tests(host, port):
+    """AOF stage 6 — single write command appended (manifest file, RESP format)."""
+    prefix = f"aof6_{time.time_ns()}"
+    key = f"{prefix}_foo"
+    value = "100"
+
+    import os
+
+    server_dir = os.getcwd()
+    aof_dir = os.path.join(server_dir, "appendonlydir")
+    manifest = os.path.join(aof_dir, "appendonly.aof.manifest")
+
+    # Read manifest to find the actual AOF file
+    aof_file_name = None
+    if os.path.isfile(manifest):
+        with open(manifest, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) >= 6 and parts[0] == "file" and parts[5] == "i":
+                    aof_file_name = parts[1]
+                    break
+    aof_file = os.path.join(aof_dir, aof_file_name) if aof_file_name else None
+
+    print("\n=== AOF Stage6 Test 1: Manifest active file name ===")
+    print(f"Manifest: {manifest}  Exists: {os.path.isfile(manifest)}")
+    print(f"Active AOF file: {aof_file_name}")
+
+    print("\n=== AOF Stage6 Test 2: AOF file exists ===")
+    if aof_file:
+        print(f"File: {aof_file}  Exists: {os.path.isfile(aof_file)}")   # True
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage6 Test 3: SET command ===")
+        send(sock, "SET", key, value)                # ('SIMPLE', 'OK')
+
+        print("\n=== AOF Stage6 Test 4: AOF file contains RESP-encoded command ===")
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            expected = f"*3\r\n$3\r\nSET\r\n$3\r\n{key}\r\n$3\r\n{value}\r\n".encode()
+            print(f"Content: {content!r}")
+            print(f"Contains expected: {expected in content}")   # True
+
+        print("\n=== AOF Stage6 Test 5: GET still works (read — not in AOF) ===")
+        send(sock, "GET", key)                       # ('BULK', '100')
+
+        print("\n=== AOF Stage6 Test 6: Second SET appends (not truncate) ===")
+        key2 = f"{prefix}_bar"
+        send(sock, "SET", key2, "200")               # ('SIMPLE', 'OK')
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            expected2 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key2}\r\n$3\r\n200\r\n".encode()
+            print(f"Second command appended: {expected2 in content}")   # True
+def run_aof_stage7_tests(host, port):
+    """AOF stage 7 — multiple write commands appended in order."""
+    prefix = f"aof7_{time.time_ns()}"
+    key1 = f"{prefix}_foo"
+    key2 = f"{prefix}_bar"
+
+    import os
+
+    server_dir = os.getcwd()
+    aof_dir = os.path.join(server_dir, "appendonlydir")
+    manifest = os.path.join(aof_dir, "appendonly.aof.manifest")
+
+    # Read manifest to find the actual AOF file
+    aof_file_name = None
+    if os.path.isfile(manifest):
+        with open(manifest, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) >= 6 and parts[0] == "file" and parts[5] == "i":
+                    aof_file_name = parts[1]
+                    break
+    aof_file = os.path.join(aof_dir, aof_file_name) if aof_file_name else None
+
+    print("\n=== AOF Stage7 Test 1: Manifest active file ===")
+    print(f"Active AOF file: {aof_file_name}")
+    print(f"Exists: {os.path.isfile(aof_file) if aof_file else False}")
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage7 Test 2: First SET ===")
+        send(sock, "SET", key1, "100")               # ('SIMPLE', 'OK')
+
+        print("\n=== AOF Stage7 Test 3: Second SET ===")
+        send(sock, "SET", key2, "200")               # ('SIMPLE', 'OK')
+
+        print("\n=== AOF Stage7 Test 4: Both commands in AOF, in order ===")
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            expected1 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key1}\r\n$3\r\n100\r\n".encode()
+            expected2 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key2}\r\n$3\r\n200\r\n".encode()
+            print(f"Content: {content!r}")
+            print(f"First command present: {expected1 in content}")   # True
+            print(f"Second command present: {expected2 in content}")  # True
+            # Order check: first before second
+            idx1 = content.find(expected1)
+            idx2 = content.find(expected2)
+            print(f"Order correct (first before second): {0 <= idx1 < idx2}")   # True
+
+        print("\n=== AOF Stage7 Test 5: Read command NOT in AOF ===")
+        send(sock, "GET", key1)                      # ('BULK', '100')
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            get_encoded = f"*2\r\n$3\r\nGET\r\n$3\r\n{key1}\r\n".encode()
+            print(f"GET not in AOF: {get_encoded not in content}")   # True
+
+        print("\n=== AOF Stage7 Test 6: Third SET appends (order preserved) ===")
+        key3 = f"{prefix}_baz"
+        send(sock, "SET", key3, "300")               # ('SIMPLE', 'OK')
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            expected3 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key3}\r\n$3\r\n300\r\n".encode()
+            print(f"Third command appended: {expected3 in content}")   # True
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1124,6 +1242,20 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 5 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 5")
+
+    print("\n########## AOF STAGE 6 ##########")
+    try:
+        run_aof_stage6_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 6 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 6")
+
+    print("\n########## AOF STAGE 7 ##########")
+    try:
+        run_aof_stage7_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 7 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 7")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
