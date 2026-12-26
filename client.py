@@ -1217,6 +1217,50 @@ def run_aof_stage8_tests(host, port):
             print(f"PING not in AOF: {ping_bytes not in content}")    # True
             print(f"ECHO not in AOF: {echo_bytes not in content}")    # True
             print(f"CONFIG not in AOF: {config_bytes not in content}")  # True
+def run_aof_stage9_tests(host, port):
+    """AOF stage 9 — replay AOF on startup."""
+    import os, re
+
+    server_dir = os.getcwd()
+    aof_dir = os.path.join(server_dir, "appendonlydir")
+    manifest = os.path.join(aof_dir, "appendonly.aof.manifest")
+
+    aof_file_name = None
+    if os.path.isfile(manifest):
+        with open(manifest, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) >= 6 and parts[0] == "file" and parts[5] == "i":
+                    aof_file_name = parts[1]
+                    break
+
+    key = value = None
+    if aof_file_name:
+        aof_file = os.path.join(aof_dir, aof_file_name)
+        if os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read().decode("utf-8", errors="ignore")
+            m = re.search(r'\*3\r\n\$3\r\nSET\r\n\$(\d+)\r\n(.+?)\r\n\$(\d+)\r\n(.+?)\r\n', content)
+            if m:
+                key = m.group(2)
+                value = m.group(4)
+                print(f"Parsed from AOF: key={key}, value={value}")
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage9 Test 1: GET replayed key ===")
+        if key:
+            send(sock, "GET", key)                   # ('BULK', value)
+        else:
+            print("No SET found in AOF — skip")
+
+        print("\n=== AOF Stage9 Test 2: SET after replay appends ===")
+        newkey = f"aof9_{time.time_ns()}_k"
+        send(sock, "SET", newkey, "newval")          # ('SIMPLE', 'OK')
+        send(sock, "GET", newkey)                    # ('BULK', 'newval')
+
+        print("\n=== AOF Stage9 Test 3: Regression ===")
+        send(sock, "PING")                           # ('SIMPLE', 'PONG')
+        send(sock, "ECHO", "hi")                     # ('BULK', 'hi')
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1334,6 +1378,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 8 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 8")
+
+    print("\n########## AOF STAGE 9 ##########")
+    try:
+        run_aof_stage9_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 9 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 9")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
