@@ -1146,6 +1146,77 @@ def run_aof_stage7_tests(host, port):
                 content = f.read()
             expected3 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key3}\r\n$3\r\n300\r\n".encode()
             print(f"Third command appended: {expected3 in content}")   # True
+
+def run_aof_stage8_tests(host, port):
+    """AOF stage 8 — only write commands logged (filter read commands)."""
+    prefix = f"aof8_{time.time_ns()}"
+    key1 = f"{prefix}_foo"
+    key2 = f"{prefix}_bar"
+
+    import os
+
+    server_dir = os.getcwd()
+    aof_dir = os.path.join(server_dir, "appendonlydir")
+    manifest = os.path.join(aof_dir, "appendonly.aof.manifest")
+
+    # Read manifest to find the actual AOF file
+    aof_file_name = None
+    if os.path.isfile(manifest):
+        with open(manifest, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) >= 6 and parts[0] == "file" and parts[5] == "i":
+                    aof_file_name = parts[1]
+                    break
+    aof_file = os.path.join(aof_dir, aof_file_name) if aof_file_name else None
+
+    print("\n=== AOF Stage8 Test 1: Manifest active file ===")
+    print(f"Active AOF file: {aof_file_name}")
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== AOF Stage8 Test 2: SET foo 1 (write) ===")
+        send(sock, "SET", key1, "1")                 # ('SIMPLE', 'OK')
+
+        print("\n=== AOF Stage8 Test 3: GET foo (read — not logged) ===")
+        send(sock, "GET", key1)                      # ('BULK', '1')
+
+        print("\n=== AOF Stage8 Test 4: PING (read — not logged) ===")
+        send(sock, "PING")                           # ('SIMPLE', 'PONG')
+
+        print("\n=== AOF Stage8 Test 5: ECHO hello (read — not logged) ===")
+        send(sock, "ECHO", "hello")                  # ('BULK', 'hello')
+
+        print("\n=== AOF Stage8 Test 6: CONFIG GET dir (read — not logged) ===")
+        send(sock, "CONFIG", "GET", "dir")           # ('ARRAY', [('BULK', 'dir'), ('BULK', '...')])
+
+        print("\n=== AOF Stage8 Test 7: SET bar 2 (write) ===")
+        send(sock, "SET", key2, "2")                 # ('SIMPLE', 'OK')
+
+        print("\n=== AOF Stage8 Test 8: AOF contains only write commands, in order ===")
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            print(f"Content: {content!r}")
+            expected1 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key1}\r\n$1\r\n1\r\n".encode()
+            expected2 = f"*3\r\n$3\r\nSET\r\n$3\r\n{key2}\r\n$1\r\n2\r\n".encode()
+            print(f"SET foo present: {expected1 in content}")   # True
+            print(f"SET bar present: {expected2 in content}")   # True
+            idx1 = content.find(expected1)
+            idx2 = content.find(expected2)
+            print(f"Order correct: {0 <= idx1 < idx2}")         # True
+
+        print("\n=== AOF Stage8 Test 9: No read-command bytes in AOF ===")
+        if aof_file and os.path.isfile(aof_file):
+            with open(aof_file, "rb") as f:
+                content = f.read()
+            get_bytes = b"GET"
+            ping_bytes = b"PING"
+            echo_bytes = b"ECHO"
+            config_bytes = b"CONFIG"
+            print(f"GET not in AOF: {get_bytes not in content}")      # True
+            print(f"PING not in AOF: {ping_bytes not in content}")    # True
+            print(f"ECHO not in AOF: {echo_bytes not in content}")    # True
+            print(f"CONFIG not in AOF: {config_bytes not in content}")  # True
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1256,6 +1327,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 7 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 7")
+
+    print("\n########## AOF STAGE 8 ##########")
+    try:
+        run_aof_stage8_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! AOF STAGE 8 ruk gaya: {exc!r}")
+        failed.append("AOF STAGE 8")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
