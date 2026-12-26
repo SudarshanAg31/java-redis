@@ -31,6 +31,7 @@ import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
 import protocol.respParser;
+import store.aofWriter;
 import store.rdbLoader;
 import store.store;
 
@@ -68,11 +69,12 @@ public class Main {
           }
         // Stage 5 — manifest file (NEW)
         Path manifestFile = aofDir.resolve(store.configAppendfilename + ".manifest");
-        String manifestLine = "file " + store.configAppendfilename + ".1.incr.aof seq 1 type i\n";
         if(!Files.exists(manifestFile)){
+        String manifestLine = "file " + store.configAppendfilename + ".1.incr.aof seq 1 type i\n";
         Files.writeString(manifestFile, manifestLine);
         }
-        } 
+        aofWriter.init(store.configDir, store.configAppenddirname, store.configAppendfilename);
+      } 
         catch (IOException e) {
           System.out.println("AOF dir create error: " + e.getMessage());
         }
@@ -233,6 +235,10 @@ public class Main {
         }
         // ============ Normal dispatch (isMulti == false) ============
         byte[] response =executeCommand (commandName,commandArgs);
+        // AOF — write command ho to append karo
+        if (isWriteCommand(commandName)) {
+            aofWriter.appendCommand(request);   // poori request (command + args)
+        }
         out.write(response);
         out.flush();
       }
@@ -301,4 +307,11 @@ public class Main {
     }
     return command.execute(commandArgs);
 }
+
+    private static boolean isWriteCommand(String commandName) {
+          String c = commandName.toUpperCase();
+        return c.equals("SET") || c.equals("INCR") || c.equals("RPUSH") 
+        || c.equals("LPUSH") || c.equals("LPOP") || c.equals("XADD")
+        || c.equals("DEL") || c.equals("EXPIRE");
+    }
 } 
