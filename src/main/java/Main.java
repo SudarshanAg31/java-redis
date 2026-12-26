@@ -31,6 +31,7 @@ import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
 import protocol.respParser;
+import store.aofReplayer;
 import store.aofWriter;
 import store.rdbLoader;
 import store.store;
@@ -46,41 +47,46 @@ public class Main {
       }
       // ===== AOF flags (NEW) =====
       else if (args[i].equals("--appendonly") && i + 1 < args.length) {
-          store.configAppendonly = args[++i];
+        store.configAppendonly = args[++i];
       } else if (args[i].equals("--appenddirname") && i + 1 < args.length) {
-          store.configAppenddirname = args[++i];
+        store.configAppenddirname = args[++i];
       } else if (args[i].equals("--appendfilename") && i + 1 < args.length) {
-          store.configAppendfilename = args[++i];
+        store.configAppendfilename = args[++i];
       } else if (args[i].equals("--appendfsync") && i + 1 < args.length) {
-          store.configAppendfsync = args[++i];
+        store.configAppendfsync = args[++i];
       }
     }
     // ===== AOF directory create (NEW) =====
     if (store.configAppendonly.equalsIgnoreCase("yes")) {
-        try {
-          Path aofDir = Paths.get(
+      try {
+        Path aofDir = Paths.get(
             store.configDir, store.configAppenddirname
           );
           Files.createDirectories(aofDir);
-        // ===== NEW: empty AOF file create =====
+          // ===== NEW: empty AOF file create =====
           Path aofFile = aofDir.resolve(store.configAppendfilename + ".1.incr.aof");
           if (!Files.exists(aofFile)) {
             Files.createFile(aofFile);
           }
-        // Stage 5 — manifest file (NEW)
-        Path manifestFile = aofDir.resolve(store.configAppendfilename + ".manifest");
-        if(!Files.exists(manifestFile)){
+          // Stage 5 — manifest file (NEW)
+          Path manifestFile = aofDir.resolve(store.configAppendfilename + ".manifest");
+          if(!Files.exists(manifestFile)){
         String manifestLine = "file " + store.configAppendfilename + ".1.incr.aof seq 1 type i\n";
         Files.writeString(manifestFile, manifestLine);
-        }
-        aofWriter.init(store.configDir, store.configAppenddirname, store.configAppendfilename);
-      } 
-        catch (IOException e) {
-          System.out.println("AOF dir create error: " + e.getMessage());
-        }
+      }
+      aofWriter.init(store.configDir, store.configAppenddirname, store.configAppendfilename);
+    } 
+    catch (IOException e) {
+        System.out.println("AOF dir create error: " + e.getMessage());
+      }
     }
     
     rdbLoader.loadRdb(store.configDir, store.configDbfilename);
+
+    if (store.configAppendonly.equalsIgnoreCase("yes")) {
+      aofReplayer.replay(store.configDir, store.configAppenddirname, store.configAppendfilename);
+    }
+
     System.out.println("Logs from your program will appear here!");
        try( ServerSocket serverSocket = new ServerSocket(6379) ){
          serverSocket.setReuseAddress(true);
@@ -306,12 +312,12 @@ public class Main {
         return "-ERR unknown command\r\n".getBytes();
     }
     return command.execute(commandArgs);
-}
+  }
 
-    private static boolean isWriteCommand(String commandName) {
-          String c = commandName.toUpperCase();
-        return c.equals("SET") || c.equals("INCR") || c.equals("RPUSH") 
-        || c.equals("LPUSH") || c.equals("LPOP") || c.equals("XADD")
-        || c.equals("DEL") || c.equals("EXPIRE");
+  public static boolean isWriteCommand(String commandName) {
+      String c = commandName.toUpperCase();
+      return c.equals("SET") || c.equals("INCR") || c.equals("RPUSH") 
+      || c.equals("LPUSH") || c.equals("LPOP") || c.equals("XADD")
+      || c.equals("DEL") || c.equals("EXPIRE");
     }
 } 
