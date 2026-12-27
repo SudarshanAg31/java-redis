@@ -265,6 +265,19 @@ public class Main {
           out.flush();
           continue;
         }
+        // ============ subscribedMode restriction ============
+        if (subscribedMode) {
+            String c = commandName.toUpperCase();
+            boolean allowed = c.equals("UNSUBSCRIBE") || c.equals("PSUBSCRIBE") 
+                           || c.equals("PUNSUBSCRIBE") || c.equals("PING") || c.equals("QUIT");
+            if (!allowed) {
+                out.write(("-ERR Can't execute '" + commandName.toLowerCase() 
+                           + "': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context\r\n").getBytes());
+                out.flush();
+                continue;
+            }
+            // Allowed — normal dispatch (PING special aage ka stage)
+        }
         // ============ Normal dispatch (isMulti == false) ============
         byte[] response =executeCommand (commandName,commandArgs);
         // AOF — write command ho to append karo
