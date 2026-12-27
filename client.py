@@ -1330,7 +1330,42 @@ def run_pubsub_stage2_tests(host, port):
     print("\n=== PubSub Stage2 Test 5: Regression — PING/ECHO (new connection) ===")
     with socket.create_connection((host, port), timeout=5) as sock:
         send(sock, "PING")          # ('SIMPLE', 'PONG')
-        send(sock, "ECHO", "hi")    # ('BULK', 'hi')                                                                
+        send(sock, "ECHO", "hi")    # ('BULK', 'hi')      
+def run_pubsub_stage3_tests(host, port):
+    """Pub/Sub stage 3 — subscribed mode restrictions."""
+    prefix = f"pubsub3_{time.time_ns()}"
+    channel = f"{prefix}_foo"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== PubSub Stage3 Test 1: SUBSCRIBE enters subscribed mode ===")
+        send(sock, "SUBSCRIBE", channel)
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', channel), ('INTEGER', 1)])
+
+        print("\n=== PubSub Stage3 Test 2: SET (not allowed) → error ===")
+        send(sock, "SET", "key", "value")
+        # ('ERROR', "ERR Can't execute 'set': ...")
+
+        print("\n=== PubSub Stage3 Test 3: GET (not allowed) → error ===")
+        send(sock, "GET", "key")
+        # ('ERROR', "ERR Can't execute 'get': ...")
+
+        print("\n=== PubSub Stage3 Test 4: ECHO (not allowed) → error ===")
+        send(sock, "ECHO", "hey")
+        # ('ERROR', "ERR Can't execute 'echo': ...")
+
+        print("\n=== PubSub Stage3 Test 5: SUBSCRIBE (allowed) → normal response ===")
+        send(sock, "SUBSCRIBE", f"{prefix}_bar")
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 2)])
+
+        print("\n=== PubSub Stage3 Test 6: PING (allowed) → response ===")
+        send(sock, "PING")
+        # Stage 3: normal +PONG (special response aage ka stage)
+
+        print("\n=== PubSub Stage3 Test 7: New client — normal mode works ===")
+        with socket.create_connection((host, port), timeout=5) as sock2:
+            send(sock2, "SET", "k", "v")          # ('SIMPLE', 'OK')
+            send(sock2, "GET", "k")               # ('BULK', 'v')
+            send(sock2, "PING")                    # ('SIMPLE', 'PONG')                                                          
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1469,6 +1504,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 2 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 2")
+
+    print("\n########## pub/sub STAGE 3 ##########")
+    try:
+        run_pubsub_stage3_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 3 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 3")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
