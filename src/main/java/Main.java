@@ -9,8 +9,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import command.blpopCommand;
 import command.command;
@@ -30,6 +32,7 @@ import command.typeCommand;
 import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
+import protocol.resp;
 import protocol.respParser;
 import store.aofReplayer;
 import store.aofWriter;
@@ -88,23 +91,25 @@ public class Main {
     }
 
     System.out.println("Logs from your program will appear here!");
-       try( ServerSocket serverSocket = new ServerSocket(6379) ){
-         serverSocket.setReuseAddress(true);
-         while (true) { 
-          Socket clientSocket = serverSocket.accept();
-          Runnable task = () -> handleClient(clientSocket);
-          Thread thread = new Thread(task);
-          thread.start();
-         }
+    try( ServerSocket serverSocket = new ServerSocket(6379) ){
+      serverSocket.setReuseAddress(true);
+      while (true) { 
+        Socket clientSocket = serverSocket.accept();
+        Runnable task = () -> handleClient(clientSocket);
+        Thread thread = new Thread(task);
+        thread.start();
       }
-       catch (IOException e) {
-        System.out.println("IOException: " + e.getMessage());
-       }
+    }
+    catch (IOException e) {
+      System.out.println("IOException: " + e.getMessage());
+    }
   }
   public static void handleClient(Socket client) {
     boolean isMulti=false;
     List<List<String>> queuedCommands=new ArrayList<>();
     Map<String,Long> watchedKeys = new HashMap<>(); 
+    Set<String> subscribedChannels = new HashSet<>();      // ← ADD
+    boolean subscribedMode = false;   
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -230,6 +235,27 @@ public class Main {
             watchedKeys.clear();
             out.write("+OK\r\n".getBytes());
             out.flush();
+            continue;
+        }
+        // ============ SUBSCRIBE (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("SUBSCRIBE")) {
+            if (commandArgs.isEmpty()) {
+              out.write("-ERR wrong number of arguments for 'subscribe' command\r\n".getBytes());
+              out.flush();
+              continue;
+            }
+            for (String channel : commandArgs) {
+              subscribedChannels.add(channel);
+              // Response: ["subscribe", channel, count]
+              List<Object> response = new ArrayList<>();
+              response.add("subscribe");
+              response.add(channel);
+              response.add((long) subscribedChannels.size());
+              byte[] respBytes = resp.encode(response);
+              out.write(respBytes);
+              out.flush();
+            }
+            subscribedMode = true;
             continue;
         }
         // ============ isMulti == true → QUEUE ============
