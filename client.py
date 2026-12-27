@@ -1261,6 +1261,33 @@ def run_aof_stage9_tests(host, port):
         print("\n=== AOF Stage9 Test 3: Regression ===")
         send(sock, "PING")                           # ('SIMPLE', 'PONG')
         send(sock, "ECHO", "hi")                     # ('BULK', 'hi')
+def run_pubsub_stage1_tests(host, port):
+    """Pub/Sub stage 1 — SUBSCRIBE command."""
+    prefix = f"pubsub1_{time.time_ns()}"
+    channel = f"{prefix}_mychan"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== PubSub Stage1 Test 1: SUBSCRIBE single channel ===")
+        send(sock, "SUBSCRIBE", channel)
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', channel), ('INTEGER', 1)])
+
+        print("\n=== PubSub Stage1 Test 2: SUBSCRIBE multiple channels ===")
+        ch1 = f"{prefix}_ch1"
+        ch2 = f"{prefix}_ch2"
+        send(sock, "SUBSCRIBE", ch1, ch2)
+        # Two arrays:
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', ch1), ('INTEGER', 2)])
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', ch2), ('INTEGER', 3)])
+
+        print("\n=== PubSub Stage1 Test 3: SUBSCRIBE no args → error ===")
+        with socket.create_connection((host, port), timeout=5) as sock2:
+            send(sock2, "SUBSCRIBE")
+            # ('ERROR', "ERR wrong number of arguments for 'subscribe' command")
+
+        print("\n=== PubSub Stage1 Test 4: Regression — PING/ECHO ===")
+        with socket.create_connection((host, port), timeout=5) as sock3:
+            send(sock3, "PING")                  # ('SIMPLE', 'PONG')
+            send(sock3, "ECHO", "hi")            # ('BULK', 'hi')                                                                  
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1385,6 +1412,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! AOF STAGE 9 ruk gaya: {exc!r}")
         failed.append("AOF STAGE 9")
+
+    print("\n########## pub/sub STAGE 1 ##########")
+    try:
+        run_pubsub_stage1_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 1 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 1")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
