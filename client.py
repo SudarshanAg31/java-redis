@@ -1287,7 +1287,50 @@ def run_pubsub_stage1_tests(host, port):
         print("\n=== PubSub Stage1 Test 4: Regression — PING/ECHO ===")
         with socket.create_connection((host, port), timeout=5) as sock3:
             send(sock3, "PING")                  # ('SIMPLE', 'PONG')
-            send(sock3, "ECHO", "hi")            # ('BULK', 'hi')                                                                  
+            send(sock3, "ECHO", "hi")            # ('BULK', 'hi')  
+def run_pubsub_stage2_tests(host, port):
+    """Pub/Sub stage 2 — multiple SUBSCRIBE commands, per-client count."""
+    prefix = f"pubsub2_{time.time_ns()}"
+
+    print("\n=== PubSub Stage2 Test 1: Multiple SUBSCRIBE on same connection ===")
+    with socket.create_connection((host, port), timeout=5) as sock:
+        send(sock, "SUBSCRIBE", f"{prefix}_foo")
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 1)])
+
+        send(sock, "SUBSCRIBE", f"{prefix}_bar")
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 2)])
+
+        print("\n=== PubSub Stage2 Test 2: Duplicate SUBSCRIBE (count same) ===")
+        send(sock, "SUBSCRIBE", f"{prefix}_bar")
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 2)])
+
+        send(sock, "SUBSCRIBE", f"{prefix}_foo")
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 2)])
+
+    print("\n=== PubSub Stage2 Test 3: Per-client count (two clients) ===")
+    sock_a = socket.create_connection((host, port), timeout=5)
+    sock_b = socket.create_connection((host, port), timeout=5)
+
+    send(sock_a, "SUBSCRIBE", f"{prefix}_ca1")      # ('INTEGER', 1)
+    send(sock_b, "SUBSCRIBE", f"{prefix}_cb1")      # ('INTEGER', 1)
+    send(sock_a, "SUBSCRIBE", f"{prefix}_ca2")      # ('INTEGER', 2) — A ka apna
+    send(sock_b, "SUBSCRIBE", f"{prefix}_cb2")      # ('INTEGER', 2) — B ka apna
+    send(sock_a, "SUBSCRIBE", f"{prefix}_cb1")      # ('INTEGER', 3) — A ne B ka channel bhi subscribe
+
+    sock_a.close()
+    sock_b.close()
+
+    print("\n=== PubSub Stage2 Test 4: Multiple channels in one SUBSCRIBE ===")
+    with socket.create_connection((host, port), timeout=5) as sock:
+        sock.sendall(encode_resp("SUBSCRIBE", f"{prefix}_m1", f"{prefix}_m2", f"{prefix}_m3"))
+        print(decode_resp(sock))    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', m1), ('INTEGER', 1)])
+        print(decode_resp(sock))    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', m2), ('INTEGER', 2)])
+        print(decode_resp(sock))    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', m3), ('INTEGER', 3)])
+
+    print("\n=== PubSub Stage2 Test 5: Regression — PING/ECHO (new connection) ===")
+    with socket.create_connection((host, port), timeout=5) as sock:
+        send(sock, "PING")          # ('SIMPLE', 'PONG')
+        send(sock, "ECHO", "hi")    # ('BULK', 'hi')                                                                
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1419,6 +1462,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 1 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 1")
+
+    print("\n########## pub/sub STAGE 2 ##########")
+    try:
+        run_pubsub_stage2_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 2 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 2")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
