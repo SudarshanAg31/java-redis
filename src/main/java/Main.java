@@ -276,6 +276,14 @@ public class Main {
                 out.flush();
                 continue;
             }
+            if(c.equals("PING")){
+              List<Object>pongResp=new ArrayList<>();
+              pongResp.add("Pong");
+              pongResp.add("");
+              out.write(resp.encode(pongResp));
+              out.flush();
+              continue;
+            }
             // Allowed — normal dispatch (PING special aage ka stage)
         }
         // ============ Normal dispatch (isMulti == false) ============
