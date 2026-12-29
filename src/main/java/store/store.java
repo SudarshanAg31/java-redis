@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -172,6 +173,7 @@ public class store {
     public static final ConcurrentHashMap<String, Entry> data = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String,Set<String>> channelSubscribers = new ConcurrentHashMap<>();
     
         // ===== RDB config (global, static) =====
     public static String configDir =System.getProperty("user.dir");               // default
