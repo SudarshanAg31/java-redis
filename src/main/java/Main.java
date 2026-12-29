@@ -26,6 +26,7 @@ import command.lpopCommand;
 import command.lpushCommand;
 import command.lrangeCommand;
 import command.pingCommand;
+import command.publishCommand;
 import command.rpushCommand;
 import command.setCommand;
 import command.typeCommand;
@@ -108,8 +109,9 @@ public class Main {
     boolean isMulti=false;
     List<List<String>> queuedCommands=new ArrayList<>();
     Map<String,Long> watchedKeys = new HashMap<>(); 
-    Set<String> subscribedChannels = new HashSet<>();      // ← ADD
+    Set<String> subscribedChannels = new HashSet<>();     
     boolean subscribedMode = false;   
+    String clientId = java.util.UUID.randomUUID().toString();    // ← ADD (unique per connection)
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
@@ -246,6 +248,10 @@ public class Main {
             }
             for (String channel : commandArgs) {
               subscribedChannels.add(channel);
+               // Global registry mein add
+              store.channelSubscribers
+              .computeIfAbsent(channel, k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+              .add(clientId);
               // Response: ["subscribe", channel, count]
               List<Object> response = new ArrayList<>();
               response.add("subscribe");
@@ -354,6 +360,9 @@ public class Main {
     }
     else if (commandName.equalsIgnoreCase("KEYS")) {
     command = new keysCommand();
+    }
+    else if (commandName.equalsIgnoreCase("PUBLISH")) {
+    command = new publishCommand();
     }
     else {
         return "-ERR unknown command\r\n".getBytes();
