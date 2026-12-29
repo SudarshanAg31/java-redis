@@ -1365,7 +1365,36 @@ def run_pubsub_stage3_tests(host, port):
         with socket.create_connection((host, port), timeout=5) as sock2:
             send(sock2, "SET", "k", "v")          # ('SIMPLE', 'OK')
             send(sock2, "GET", "k")               # ('BULK', 'v')
-            send(sock2, "PING")                    # ('SIMPLE', 'PONG')                                                          
+            send(sock2, "PING")                    # ('SIMPLE', 'PONG')    
+def run_pubsub_stage4_tests(host, port):
+    """Pub/Sub stage 4 — PING in subscribed mode → ["pong", ""]."""
+    prefix = f"pubsub4_{time.time_ns()}"
+    channel = f"{prefix}_foo"
+
+    print("\n=== PubSub Stage4 Test 1: SUBSCRIBE → subscribed mode ===")
+    with socket.create_connection((host, port), timeout=5) as sock:
+        send(sock, "SUBSCRIBE", channel)
+        # ('ARRAY', [('BULK', 'subscribe'), ('BULK', channel), ('INTEGER', 1)])
+
+        print("\n=== PubSub Stage4 Test 2: PING in subscribed mode ===")
+        send(sock, "PING")
+        # ('ARRAY', [('BULK', 'pong'), ('BULK', '')])
+
+        print("\n=== PubSub Stage4 Test 3: PING again (still subscribed) ===")
+        send(sock, "PING")
+        # ('ARRAY', [('BULK', 'pong'), ('BULK', '')])
+
+    print("\n=== PubSub Stage4 Test 4: PING in normal mode → +PONG ===")
+    with socket.create_connection((host, port), timeout=5) as sock2:
+        send(sock2, "PING")
+        # ('SIMPLE', 'PONG')
+
+    print("\n=== PubSub Stage4 Test 5: Regression — normal commands work ===")
+    with socket.create_connection((host, port), timeout=5) as sock3:
+        send(sock3, "PING")             # ('SIMPLE', 'PONG')
+        send(sock3, "SET", "k", "v")    # ('SIMPLE', 'OK')
+        send(sock3, "GET", "k")         # ('BULK', 'v')
+        send(sock3, "ECHO", "hi")       # ('BULK', 'hi')                                                      
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1511,6 +1540,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 3 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 3")
+
+    print("\n########## pub/sub STAGE 4 ##########")
+    try:
+        run_pubsub_stage4_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 4 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 4")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
