@@ -1394,7 +1394,59 @@ def run_pubsub_stage4_tests(host, port):
         send(sock3, "PING")             # ('SIMPLE', 'PONG')
         send(sock3, "SET", "k", "v")    # ('SIMPLE', 'OK')
         send(sock3, "GET", "k")         # ('BULK', 'v')
-        send(sock3, "ECHO", "hi")       # ('BULK', 'hi')                                                      
+        send(sock3, "ECHO", "hi")       # ('BULK', 'hi') 
+               
+def run_pubsub_stage5_tests(host, port):
+    """Pub/Sub stage 5 — PUBLISH returns subscriber count."""
+    prefix = f"pubsub5_{time.time_ns()}"
+
+    print("\n=== PubSub Stage5 Test 1: Setup — 3 clients subscribe ===")
+    sock1 = socket.create_connection((host, port), timeout=5)
+    sock2 = socket.create_connection((host, port), timeout=5)
+    sock3 = socket.create_connection((host, port), timeout=5)
+
+    send(sock1, "SUBSCRIBE", f"{prefix}_foo")
+    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 1)])
+
+    send(sock2, "SUBSCRIBE", f"{prefix}_bar")
+    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 1)])
+
+    send(sock3, "SUBSCRIBE", f"{prefix}_bar")
+    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 1)])
+
+    print("\n=== PubSub Stage5 Test 2: PUBLISH bar → 2 subscribers ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_bar", "msg")
+        # ('INTEGER', 2)
+
+    print("\n=== PubSub Stage5 Test 3: PUBLISH foo → 1 subscriber ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_foo", "msg")
+        # ('INTEGER', 1)
+
+    print("\n=== PubSub Stage5 Test 4: PUBLISH unknown channel → 0 ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_unknown", "msg")
+        # ('INTEGER', 0)
+
+    print("\n=== PubSub Stage5 Test 5: PUBLISH args validation ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH")
+        # ('ERROR', "ERR wrong number of arguments for 'publish' command")
+        send(sock_pub, "PUBLISH", f"{prefix}_foo")
+        # ('ERROR', "ERR wrong number of arguments for 'publish' command")
+        send(sock_pub, "PUBLISH", f"{prefix}_foo", "msg", "extra")
+        # ('ERROR', "ERR wrong number of arguments for 'publish' command")
+
+    print("\n=== PubSub Stage5 Test 6: Regression — normal commands ===")
+    with socket.create_connection((host, port), timeout=5) as sock_normal:
+        send(sock_normal, "PING")                   # ('SIMPLE', 'PONG')
+        send(sock_normal, "SET", f"{prefix}_k", "v") # ('SIMPLE', 'OK')
+        send(sock_normal, "GET", f"{prefix}_k")     # ('BULK', 'v')
+
+    sock1.close()
+    sock2.close()
+    sock3.close()                                              
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1547,6 +1599,15 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 4 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 4")
+
+    print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
+
+    print("\n########## pub/sub STAGE 5 ##########")
+    try:
+        run_pubsub_stage5_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 5 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 5")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
