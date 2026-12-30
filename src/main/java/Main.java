@@ -115,6 +115,8 @@ public class Main {
     try (Socket s = client;
          InputStream in =s.getInputStream();
          OutputStream out =s.getOutputStream()) {
+        // Client ka OutputStream register karo (delivery ke liye)
+        store.clientStreams.put(clientId, out);          // ← ADD
       while (true) {
         List<String> request = respParser.parse(in);
         if (request == null) {
@@ -305,6 +307,10 @@ public class Main {
       System.out.println("IOException: " + e.getMessage());
     } catch (Exception e) {
       throw new RuntimeException(e);
+    }finally{
+      // Cleanup — client disconnect pe remove
+      store.clientStreams.remove(clientId);            // ← ADD (finally)
+      // channelSubscribers se bhi remove (aage ka stage — UNSUBSCRIBE)
     }
   }
 
