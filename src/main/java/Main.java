@@ -266,6 +266,60 @@ public class Main {
             subscribedMode = true;
             continue;
         }
+        // ============ UNSUBSCRIBE (inline — queue nahi hota) ============
+        if (commandName.equalsIgnoreCase("UNSUBSCRIBE")) {
+            if (commandArgs.isEmpty()) {
+                // No args — saare subscribed channels unsubscribe
+                if (subscribedChannels.isEmpty()) {
+                    // Koi subscribed channel nahi — empty response? Redis: ["unsubscribe", nil, 0]
+                    List<Object> response = new ArrayList<>();
+                    response.add("unsubscribe");
+                    response.add(null);                  // null bulk string
+                    response.add((long) 0);
+                    out.write(resp.encode(response));
+                    out.flush();
+                    continue;
+                }
+                // Copy — iterate karte waqt modify nahi
+                List<String> toUnsubscribe = new ArrayList<>(subscribedChannels);
+                for (String channel : toUnsubscribe) {
+                    subscribedChannels.remove(channel);
+                    // Global registry se remove
+                    Set<String> subs = store.channelSubscribers.get(channel);
+                    if (subs != null) {
+                        subs.remove(clientId);
+                    }
+                    List<Object> response = new ArrayList<>();
+                    response.add("unsubscribe");
+                    response.add(channel);
+                    response.add((long) subscribedChannels.size());
+                    out.write(resp.encode(response));
+                    out.flush();
+                }
+                subscribedMode = false;
+                continue;
+            }
+            // Specific channels
+            for (String channel : commandArgs) {
+                subscribedChannels.remove(channel);
+                // Global registry se remove
+                Set<String> subs = store.channelSubscribers.get(channel);
+                if (subs != null) {
+                    subs.remove(clientId);
+                }
+                List<Object> response = new ArrayList<>();
+                response.add("unsubscribe");
+                response.add(channel);
+                response.add((long) subscribedChannels.size());
+                out.write(resp.encode(response));
+                out.flush();
+            }
+            // Last channel unsubscribe → subscribedMode false
+            if (subscribedChannels.isEmpty()) {
+                subscribedMode = false;
+            }
+            continue;
+        }
         // ============ isMulti == true → QUEUE ============
         if(isMulti){
           queuedCommands.add(new ArrayList<>(request));
