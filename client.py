@@ -1507,7 +1507,68 @@ def run_pubsub_stage6_tests(host, port):
 
     sock1.close()
     sock2.close()
-    sock3.close()                                 
+    sock3.close()        
+def run_pubsub_stage7_tests(host, port):
+    """Pub/Sub stage 7 — UNSUBSCRIBE command + delivery stops."""
+    prefix = f"pubsub7_{time.time_ns()}"
+
+    print("\n=== PubSub Stage7 Test 1: Setup — 2 clients subscribe ===")
+    sock1 = socket.create_connection((host, port), timeout=5)
+    sock2 = socket.create_connection((host, port), timeout=5)
+
+    send(sock1, "SUBSCRIBE", f"{prefix}_foo")
+    send(sock1, "SUBSCRIBE", f"{prefix}_baz")
+    send(sock2, "SUBSCRIBE", f"{prefix}_foo")
+    send(sock2, "SUBSCRIBE", f"{prefix}_bar")
+
+    print("\n=== PubSub Stage7 Test 2: PUBLISH foo before unsubscribe ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_foo", "before-unsubscribe")
+        # ('INTEGER', 2)
+
+    # Both clients receive
+    r1 = decode_resp(sock1)
+    r2 = decode_resp(sock2)
+    print(f"Client 1: {r1}")   # ('ARRAY', [('BULK','message'), ('BULK',foo), ('BULK','before-unsubscribe')])
+    print(f"Client 2: {r2}")
+
+    print("\n=== PubSub Stage7 Test 3: Client 1 UNSUBSCRIBE foo ===")
+    send(sock1, "UNSUBSCRIBE", f"{prefix}_foo")
+    # ('ARRAY', [('BULK', 'unsubscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 1)])
+
+    print("\n=== PubSub Stage7 Test 4: PUBLISH foo after unsubscribe ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_foo", "after-unsubscribe")
+        # ('INTEGER', 1) — only Client 2
+
+    # Client 2 receives
+    r2 = decode_resp(sock2)
+    print(f"Client 2: {r2}")   # ('ARRAY', [('BULK','message'), ('BULK',foo), ('BULK','after-unsubscribe')])
+
+    # Client 1 should NOT receive (timeout)
+    sock1.settimeout(0.5)
+    try:
+        r1 = decode_resp(sock1)
+        print(f"UNEXPECTED Client 1: {r1}")
+    except socket.timeout:
+        print("PASS: Client 1 received nothing (unsubscribed)")
+
+    print("\n=== PubSub Stage7 Test 5: UNSUBSCRIBE not-subscribed channel ===")
+    sock1.settimeout(5)
+    send(sock1, "UNSUBSCRIBE", f"{prefix}_notsub")
+    # ('ARRAY', [('BULK', 'unsubscribe'), ('BULK', f'{prefix}_notsub'), ('INTEGER', 1)]) — count same
+
+    print("\n=== PubSub Stage7 Test 6: Last channel unsubscribe → normal mode ===")
+    send(sock1, "UNSUBSCRIBE", f"{prefix}_baz")
+    # ('ARRAY', [('BULK', 'unsubscribe'), ('BULK', f'{prefix}_baz'), ('INTEGER', 0)])
+    send(sock1, "PING")                               # ('SIMPLE', 'PONG') — normal mode
+
+    print("\n=== PubSub Stage7 Test 7: UNSUBSCRIBE all (no args) ===")
+    send(sock2, "UNSUBSCRIBE")
+    # Two arrays: ["unsubscribe", foo, 1], ["unsubscribe", bar, 0]  (order may vary)
+
+    sock1.close()
+    sock2.close()                         
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1676,6 +1737,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 6 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 6")
+
+    print("\n########## pub/sub STAGE 7 ##########")
+    try:
+        run_pubsub_stage7_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 7 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 7")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
