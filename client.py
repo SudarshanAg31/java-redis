@@ -1446,7 +1446,68 @@ def run_pubsub_stage5_tests(host, port):
 
     sock1.close()
     sock2.close()
-    sock3.close()                                              
+    sock3.close()   
+              
+def run_pubsub_stage6_tests(host, port):
+    """Pub/Sub stage 6 — message delivery to subscribed clients."""
+    prefix = f"pubsub6_{time.time_ns()}"
+
+    print("\n=== PubSub Stage6 Test 1: Setup — 3 clients subscribe ===")
+    sock1 = socket.create_connection((host, port), timeout=5)
+    sock2 = socket.create_connection((host, port), timeout=5)
+    sock3 = socket.create_connection((host, port), timeout=5)
+
+    send(sock1, "SUBSCRIBE", f"{prefix}_foo")
+    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 1)])
+
+    send(sock2, "SUBSCRIBE", f"{prefix}_foo")
+    # ('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_foo'), ('INTEGER', 1)])
+
+    send(sock3, "SUBSCRIBE", f"{prefix}_bar")
+    # ('ARRAY', [('ARRAY', [('BULK', 'subscribe'), ('BULK', f'{prefix}_bar'), ('INTEGER', 1)])])
+
+    print("\n=== PubSub Stage6 Test 2: PUBLISH foo → deliver to 2 clients ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_foo", "hello")
+        # ('INTEGER', 2)
+
+    print("\n=== PubSub Stage6 Test 3: Client 1 receives message ===")
+    resp1 = decode_resp(sock1)
+    print(resp1)
+    # ('ARRAY', [('BULK', 'message'), ('BULK', f'{prefix}_foo'), ('BULK', 'hello')])
+
+    print("\n=== PubSub Stage6 Test 4: Client 2 receives message ===")
+    resp2 = decode_resp(sock2)
+    print(resp2)
+    # ('ARRAY', [('BULK', 'message'), ('BULK', f'{prefix}_foo'), ('BULK', 'hello')])
+
+    print("\n=== PubSub Stage6 Test 5: Client 3 (bar) doesn't receive foo message ===")
+    sock3.settimeout(0.5)
+    try:
+        resp3 = decode_resp(sock3)
+        print(f"UNEXPECTED: {resp3}")
+    except socket.timeout:
+        print("PASS: Client 3 received nothing (timeout)")
+
+    print("\n=== PubSub Stage6 Test 6: PUBLISH bar → deliver to 1 client ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_bar", "world")
+        # ('INTEGER', 1)
+
+    print("\n=== PubSub Stage6 Test 7: Client 3 receives bar message ===")
+    sock3.settimeout(5)
+    resp3 = decode_resp(sock3)
+    print(resp3)
+    # ('ARRAY', [('BULK', 'message'), ('BULK', f'{prefix}_bar'), ('BULK', 'world')])
+
+    print("\n=== PubSub Stage6 Test 8: PUBLISH unknown channel → 0 ===")
+    with socket.create_connection((host, port), timeout=5) as sock_pub:
+        send(sock_pub, "PUBLISH", f"{prefix}_unknown", "msg")
+        # ('INTEGER', 0)
+
+    sock1.close()
+    sock2.close()
+    sock3.close()                                 
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1608,6 +1669,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 5 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 5")
+        
+    print("\n########## pub/sub STAGE 6 ##########")
+    try:
+        run_pubsub_stage6_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! pub/sub STAGE 6 ruk gaya: {exc!r}")
+        failed.append("pub/sub STAGE 6")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
