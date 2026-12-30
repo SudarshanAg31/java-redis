@@ -1,4 +1,5 @@
 package store;
+import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -174,7 +175,7 @@ public class store {
     public static final ConcurrentHashMap<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String,Set<String>> channelSubscribers = new ConcurrentHashMap<>();
-    
+    public static final ConcurrentHashMap<String, OutputStream> clientStreams = new ConcurrentHashMap<>();
         // ===== RDB config (global, static) =====
     public static String configDir =System.getProperty("user.dir");               // default
     public static String configDbfilename = "dump.rdb"; // default
