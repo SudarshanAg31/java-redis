@@ -33,6 +33,7 @@ import command.typeCommand;
 import command.xaddCommand;
 import command.xrangeCommand;
 import command.xreadCommand;
+import command.zaddCommand;
 import protocol.resp;
 import protocol.respParser;
 import store.aofReplayer;
@@ -423,6 +424,9 @@ public class Main {
     }
     else if (commandName.equalsIgnoreCase("PUBLISH")) {
     command = new publishCommand();
+    }
+    else if (commandName.equalsIgnoreCase("ZADD")) {
+    command = new zaddCommand();
     }
     else {
         return "-ERR unknown command\r\n".getBytes();
