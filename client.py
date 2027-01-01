@@ -1568,7 +1568,47 @@ def run_pubsub_stage7_tests(host, port):
     # Two arrays: ["unsubscribe", foo, 1], ["unsubscribe", bar, 0]  (order may vary)
 
     sock1.close()
-    sock2.close()                         
+    sock2.close()                   
+def run_zset_stage1_tests(host, port):
+    """Sorted Sets stage 1 — ZADD command."""
+    prefix = f"zset1_{time.time_ns()}"
+    key = f"{prefix}_scores"
+
+    with socket.create_connection((host, port), timeout=5) as sock:
+        print("\n=== SortedSet Stage1 Test 1: ZADD new member ===")
+        send(sock, "ZADD", key, "8.0", "Sam")
+        # ('INTEGER', 1)
+
+        print("\n=== SortedSet Stage1 Test 2: ZADD existing member (update) ===")
+        send(sock, "ZADD", key, "8.0", "Sam")
+        # ('INTEGER', 0)
+
+        print("\n=== SortedSet Stage1 Test 3: ZADD another new member ===")
+        send(sock, "ZADD", key, "9.0", "Roy")
+        # ('INTEGER', 1)
+
+        print("\n=== SortedSet Stage1 Test 4: ZADD multiple pairs ===")
+        key2 = f"{prefix}_multi"
+        send(sock, "ZADD", key2, "1.0", "a", "2.0", "b", "3.0", "c")
+        # ('INTEGER', 3)
+
+        print("\n=== SortedSet Stage1 Test 5: ZADD multiple pairs (mixed) ===")
+        send(sock, "ZADD", key2, "1.0", "a", "4.0", "d")
+        # ('INTEGER', 1)  (a exists, d new)
+
+        print("\n=== SortedSet Stage1 Test 6: ZADD args validation ===")
+        send(sock, "ZADD")
+        # ('ERROR', "ERR wrong number of arguments for 'zadd' command")
+        send(sock, "ZADD", key)
+        # ('ERROR', "ERR wrong number of arguments for 'zadd' command")
+        send(sock, "ZADD", key, "1.0")
+        # ('ERROR', "ERR wrong number of arguments for 'zadd' command")
+        send(sock, "ZADD", key, "1.0", "a", "2.0")
+        # ('ERROR', "ERR wrong number of arguments for 'zadd' command")
+
+        print("\n=== SortedSet Stage1 Test 7: Regression — SET/GET ===")
+        send(sock, "SET", f"{prefix}_k", "v")   # ('SIMPLE', 'OK')
+        send(sock, "GET", f"{prefix}_k")        # ('BULK', 'v')      
 def main():
     host = "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 6379
@@ -1744,6 +1784,13 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"!!! pub/sub STAGE 7 ruk gaya: {exc!r}")
         failed.append("pub/sub STAGE 7")
+        
+    print("\n########## sortedSets STAGE 1 ##########")
+    try:
+        run_zset_stage1_tests(host, port)
+    except (OSError, ValueError) as exc:
+        print(f"!!! sortedSets STAGE 1 ruk gaya: {exc!r}")
+        failed.append("sortedSets STAGE 1")
 
     print(f"\nDone. Ruke hue groups: {failed or 'koi nahi'}")
 
