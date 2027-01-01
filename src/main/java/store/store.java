@@ -176,6 +176,7 @@ public class store {
     public static final ConcurrentHashMap<String,Long>keyVersions=new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String,Set<String>> channelSubscribers = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String, OutputStream> clientStreams = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String, ConcurrentHashMap<String, Double>> zsets = new ConcurrentHashMap<>();
         // ===== RDB config (global, static) =====
     public static String configDir =System.getProperty("user.dir");               // default
     public static String configDbfilename = "dump.rdb"; // default
@@ -587,5 +588,25 @@ public class store {
 
     public static void bumpVersion(String key){
         keyVersions.merge(key, 1L, Long::sum);
+    }
+    // ZADD — member add, naye members ki count return
+    public static int zadd(String key, List<String> scoreMemberPairs) {
+        ConcurrentHashMap<String, Double> zset = zsets.computeIfAbsent(key, k -> new ConcurrentHashMap<>());
+        int added = 0;
+        for (int i = 0; i < scoreMemberPairs.size(); i += 2) {
+            String scoreStr = scoreMemberPairs.get(i);
+            String member = scoreMemberPairs.get(i + 1);
+            double score;
+            try {
+                score = Double.parseDouble(scoreStr);
+            } catch (NumberFormatException e) {
+                continue;   // invalid score — skip (aage error handling)
+            }
+            if (!zset.containsKey(member)) {
+                added++;    // naya member
+            }
+            zset.put(member, score);   // add ya update
+        }
+        return added;
     }
 }
